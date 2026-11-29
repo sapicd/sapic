@@ -32,9 +32,9 @@ English version: [README-en.md](./README-en.md)。
 ```bash
 git clone https://github.com/sapicd/sapic && cd sapic
 
-# 依赖：后端装在仓库根的 .venv，前端是独立的 pnpm 工程
+# 依赖：后端装在仓库根的 .venv，前端是独立的 yarn 工程
 python3 -m venv .venv && ./.venv/bin/python -m pip install -r server/requirements/dev.txt
-(cd web && pnpm install)
+(cd web && yarn install)
 
 # 创建管理员（本地没有 server/.cfg 时靠 sapic_env=dev 用内置默认配置）
 (cd server && FLASK_APP=sapic sapic_env=dev ../.venv/bin/python -m flask sa create-admin -u admin -p '你的密码')
@@ -43,7 +43,7 @@ python3 -m venv .venv && ./.venv/bin/python -m pip install -r server/requirement
 (cd server && FLASK_APP=sapic sapic_env=dev ../.venv/bin/python -m flask run --host 0.0.0.0 --port 9514 --reload)
 
 # 另开一个终端：前端 http://127.0.0.1:5173（/api 与 /raw/ 代理到 9514）
-(cd web && pnpm run dev)
+(cd web && yarn dev)
 ```
 
 > 仓库根的 `Makefile` 只是本地开发的便利封装（`make setup` / `make dev` / `make web-dev`

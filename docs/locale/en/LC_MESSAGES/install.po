@@ -72,8 +72,8 @@ msgid "Node.js"
 msgstr "Node.js"
 
 #: ../../install.md
-msgid "23+、pnpm 12"
-msgstr "23+, pnpm 12"
+msgid "23+、yarn"
+msgstr "23+, yarn"
 
 #: ../../install.md
 msgid "只在构建 / 开发前端时需要"

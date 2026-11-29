@@ -8,16 +8,16 @@ English version: [README-en.md](./README-en.md)。
 
 ## 环境要求
 
-- Node.js 23+、pnpm 12（推荐 12.23.0，`corepack enable` 即可用）
+- Node.js 23+、yarn（`corepack enable` 即可用）
 - 后端跑在 `127.0.0.1:9514`（仓库根 `make dev`）
 
 ## 开发
 
 ```bash
-pnpm install      # 仓库根 make setup 会一并安装
-pnpm run dev      # http://127.0.0.1:5173
-pnpm run build    # 构建到 dist/
-pnpm run preview  # 预览构建产物
+yarn install      # 仓库根 make setup 会一并安装
+yarn dev      # http://127.0.0.1:5173
+yarn build    # 构建到 dist/
+yarn preview  # 预览构建产物
 ```
 
 `vite.config.js` 把 `/api` 与 `/raw/` 代理到 `127.0.0.1:9514`，保持同源，Cookie 会话与 CSRF
@@ -78,5 +78,5 @@ pnpm run preview  # 预览构建产物
 
 ## 构建与部署
 
-`pnpm run build` 产出 `dist/`，交给静态服务器托管并反代 `/api`、`/raw/` 到后端；
+`yarn build` 产出 `dist/`，交给静态服务器托管并反代 `/api`、`/raw/` 到后端；
 容器镜像在构建阶段已完成这一步，**不需要单独部署前端**（见 `docs/deploy.md` 的「容器与编排」）。

@@ -37,7 +37,7 @@ make config
 **环境**
 
 ```bash
-make setup          # 后端开发依赖装进 .venv，前端 pnpm install
+make setup          # 后端开发依赖装进 .venv，前端 yarn install
 make dev            # 后端 0.0.0.0:9514，改代码自动重载
 make web-dev        # 前端 127.0.0.1:5173，/api 与 /raw/ 代理到 9514
 ```

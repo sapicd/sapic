@@ -83,7 +83,7 @@ v1 代码已从仓库移除（历史代码看 git tag）。v1 → v2 的功能�
 ## 常用命令
 
 ```bash
-make setup            # 安装开发依赖（后端 dev.txt + 前端 pnpm install）
+make setup            # 安装开发依赖（后端 dev.txt + 前端 yarn install）
 make install-prod     # 生产部署依赖 (server/requirements/prod.txt：base + gunicorn + gevent)
 make config           # 打印当前生效配置 (python -c load_config)
 make upgrade          # 手动兜底：建表 / 增量迁移（启动时已自动执行）
@@ -588,7 +588,7 @@ __state__ = "enabled"       # enabled / disabled
 
 ## 前端规范（Vue 3 / Element Plus）
 
-- 工程在 `web/`，独立 pnpm 工程；依赖 `pnpm install`，开发 `pnpm run dev`，构建 `pnpm run build`（`make` 会自动检测/安装 pnpm）
+- 工程在 `web/`，独立 yarn 工程；依赖 `yarn install`，开发 `yarn dev`，构建 `yarn build`（`make` 会自动检测/安装 yarn）
 - 变量用 `let` / `const`，函数 camelCase，组件 PascalCase，模板用 `<script setup>`
 - 全屏背景 / 顶部导航 / 页脚统一由 `layout/AppLayout.vue` 提供（`App.vue` 用 `<slot>` 注入页面），
   站点信息（名称、背景图、注册与匿名上传开关）取 `GET /api/v2/site`（`stores/site.js`），

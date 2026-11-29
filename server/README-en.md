@@ -21,7 +21,7 @@ python -m pip install -r requirements/dev.txt
 
 # Development + test dependencies + front-end dependencies (from the repository root;
 # the Makefile's `make setup` is equivalent to this line)
-python -m pip install -r server/requirements/dev.txt && (cd web && pnpm install)
+python -m pip install -r server/requirements/dev.txt && (cd web && yarn install)
 ```
 
 ## Configuration

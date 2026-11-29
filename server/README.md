@@ -19,7 +19,7 @@ English version: [README-en.md](./README-en.md)。
 python -m pip install -r requirements/dev.txt
 
 # 开发 + 测试依赖 + 前端依赖（在仓库根执行；Makefile 的 `make setup` 等价于这一行）
-python -m pip install -r server/requirements/dev.txt && (cd web && pnpm install)
+python -m pip install -r server/requirements/dev.txt && (cd web && yarn install)
 ```
 
 ## 配置

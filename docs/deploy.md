@@ -18,7 +18,7 @@ nginx ─┬─ /         → web/dist (Vue 3 SPA, static files + SPA fallback)
 | --- | --- | --- |
 | Python | 3.10+ | 后端只跑在 `server/`，包 `sapic` 是本地包，**不要** `pip install` 它 |
 | 依赖 | `server/requirements/prod.txt`（离线可用 `base.txt` + gunicorn/gevent/setproctitle） | 装在仓库根的 `.venv/` |
-| Node.js | 23+，pnpm 12（锁文件由 12.23.0 生成） | 只在构建前端时用到 |
+| Node.js | 23+，yarn（锁文件由 yarn 生成） | 只在构建前端时用到 |
 | 数据库 | PostgreSQL / MySQL 5.7+ / SQLite | 多 worker、多实例建议 PostgreSQL 或 MySQL |
 | nginx | 任意版本 | 反代 + 静态站点，需要支持 `try_files` |
 
@@ -43,7 +43,7 @@ python3 -m venv .venv
 ### 构建前端
 
 ```bash
-cd web && pnpm install && pnpm run build       # output in web/dist, served by nginx
+cd web && yarn install && yarn build       # output in web/dist, served by nginx
 ```
 
 ### 写配置
@@ -336,7 +336,7 @@ sapic_db_url=sqlite:////data/sapic/sapic.db
 ```bash
 cd /srv/sapic && git pull
 ./.venv/bin/python -m pip install -r server/requirements/prod.txt
-cd web && pnpm install && pnpm run build
+cd web && yarn install && yarn build
 systemctl restart sapic        # incremental migrations run at startup
 ```
 

@@ -4,7 +4,7 @@
   "type": "module",
   "engines": {
     "node": ">=23",
-    "pnpm": ">=12"
+    "yarn": ">=1.22"
   },
   "scripts": {
     "dev": "vite",

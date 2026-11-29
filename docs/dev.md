@@ -39,7 +39,7 @@ tools/                  v1 -> v2 data migration script
 ## 常用命令
 
 ```bash
-make setup          # backend dev.txt + front-end pnpm install
+make setup          # backend dev.txt + front-end yarn install
 make dev            # 0.0.0.0:9514, auto reload (sets sapic_env=dev)
 make test           # backend pytest
 make web-dev        # front end on 127.0.0.1:5173; WEB_HOST=0.0.0.0 to expose

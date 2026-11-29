@@ -48,25 +48,20 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v7
 
-      - name: Set up pnpm
-        uses: pnpm/action-setup@v4
-        with:
-          version: 12.23.0
-
       - name: Set up Node
         uses: actions/setup-node@v5
         with:
           node-version: 23
-          cache: pnpm
-          cache-dependency-path: web/pnpm-lock.yaml
+          cache: yarn
+          cache-dependency-path: web/yarn.lock
 
       - name: Install dependencies
         working-directory: web
-        run: pnpm install --frozen-lockfile
+        run: yarn install --frozen-lockfile
 
       - name: Build
         working-directory: web
-        run: pnpm run build
+        run: yarn build
 
   prod-deps:
     name: prod deps (import checks)

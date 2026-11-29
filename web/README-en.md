@@ -9,16 +9,16 @@ prefixes to Flask (the container image already does this, see `docs/deploy.md`).
 
 ## Requirements
 
-- Node.js 23+, pnpm 12 (12.23.0 recommended, `corepack enable` is enough)
+- Node.js 23+, yarn (`corepack enable` is enough)
 - The backend running on `127.0.0.1:9514` (run `make dev` at the repository root)
 
 ## Development
 
 ```bash
-pnpm install      # the root make setup installs it as well
-pnpm run dev      # http://127.0.0.1:5173
-pnpm run build    # build into dist/
-pnpm run preview  # preview the build output
+yarn install      # the root make setup installs it as well
+yarn dev      # http://127.0.0.1:5173
+yarn build    # build into dist/
+yarn preview  # preview the build output
 ```
 
 `vite.config.js` proxies `/api` and `/raw/` to `127.0.0.1:9514` to keep everything same-origin —
@@ -83,7 +83,7 @@ The full rules are in the root `AGENTS.md` (front-end conventions section); the 
 
 ## Build and deployment
 
-`pnpm run build` produces `dist/`; serve it from a static server that also reverse-proxies `/api` and
+`yarn build` produces `dist/`; serve it from a static server that also reverse-proxies `/api` and
 `/raw/` to the backend. The container image already performs this step at build time, so **the front
 end does not need to be deployed separately** (see the container and orchestration section in
 `docs/deploy.md`).

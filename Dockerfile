@@ -4,14 +4,14 @@
 FROM node:23-alpine AS web
 
 WORKDIR /app/web
-RUN corepack enable && corepack prepare pnpm@12.23.0 --activate
+RUN corepack enable
 
-#: 先只装依赖，改源码时能命中缓存。pnpm-workspace.yaml 含构建脚本批准名单。
-COPY web/package.json web/pnpm-lock.yaml web/pnpm-workspace.yaml ./
-RUN pnpm install --frozen-lockfile
+#: 先只装依赖，改源码时能命中缓存。
+COPY web/package.json web/yarn.lock ./
+RUN yarn install --frozen-lockfile
 
 COPY web/ ./
-RUN pnpm run build
+RUN yarn build
 
 
 # ---- 2. 运行镜像 ------------------------------------------------------------

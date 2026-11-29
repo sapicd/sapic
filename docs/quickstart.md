@@ -28,9 +28,9 @@ Kubernetes，看[容器与编排](deploy.md)。
 ```bash
 git clone https://github.com/sapicd/sapic && cd sapic
 
-# deps: backend into the repo-root .venv; the front end is a separate pnpm project
+# deps: backend into the repo-root .venv; the front end is a separate yarn project
 python3 -m venv .venv && ./.venv/bin/python -m pip install -r server/requirements/dev.txt
-(cd web && pnpm install)
+(cd web && yarn install)
 
 # create an admin (the defaults are SQLite + a built-in secret; no config file yet)
 (cd server && FLASK_APP=sapic ../.venv/bin/python -m flask sa create-admin -u admin -p 'your-password')
@@ -39,7 +39,7 @@ python3 -m venv .venv && ./.venv/bin/python -m pip install -r server/requirement
 (cd server && FLASK_APP=sapic sapic_env=dev ../.venv/bin/python -m flask run --host 0.0.0.0 --port 9514 --reload)
 
 # another terminal: front end on 127.0.0.1:5173, proxying /api and /raw/ to 9514
-(cd web && pnpm run dev)
+(cd web && yarn dev)
 ```
 
 开发时访问 <http://127.0.0.1:5173>（有热更新）。只起后端的话，9514 上只有 JSON 接口，没有页面。

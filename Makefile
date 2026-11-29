@@ -3,12 +3,11 @@
 # 约定：
 #   - 后端在 server/，包名 sapic（本地包，不发布 PyPI、也不安装；依赖走 server/requirements/）
 #   - 命令均在 server/ 下执行，cwd 已在 sys.path，直接 import sapic，无需 pip install
-#   - 前端在 web/，独立 pnpm 工程（make 会自动检测/安装 pnpm）
+#   - 前端在 web/，独立 yarn 工程（make 会自动检测/安装 yarn）
 #   - 变量可在命令行覆盖，如 make dev PORT=8080
 
 PY ?= $(shell [ -x $(CURDIR)/.venv/bin/python ] && echo $(CURDIR)/.venv/bin/python || echo python3)
-PNPM ?= pnpm
-PNPM_VERSION ?= 12.23.0
+YARN ?= yarn
 SERVER_DIR ?= server
 REQ_DIR ?= $(SERVER_DIR)/requirements
 FLASK_APP ?= sapic
@@ -24,11 +23,11 @@ export FLASK_APP
 
 .DEFAULT_GOAL := help
 .PHONY: help setup install-prod config upgrade create-admin test dev serve scheduler \
-	web-dev web-build docs clean ensure-pnpm docker compose-up
+	web-dev web-build docs clean ensure-yarn docker compose-up
 
 help:
 	@echo "安装"
-	@echo "  setup          安装开发依赖（后端 dev.txt + 前端 pnpm install）"
+	@echo "  setup          安装开发依赖（后端 dev.txt + 前端 yarn install）"
 	@echo "  install-prod   安装生产部署依赖 ($(REQ_DIR)/prod.txt)"
 	@echo ""
 	@echo "后端（均在 $(SERVER_DIR)/ 下执行，本地包无需安装）"
@@ -55,19 +54,18 @@ help:
 	@echo "清理"
 	@echo "  clean          清理缓存与构建产物"
 
-setup: ensure-pnpm
+setup: ensure-yarn
 	$(PY) -m pip install -r $(REQ_DIR)/dev.txt
-	cd web && $(PNPM) install
+	cd web && $(YARN) install
 
 install-prod:
 	$(PY) -m pip install -r $(REQ_DIR)/prod.txt
 
-# 确保 pnpm 可用：优先 corepack，失败再回退到 npm 全局安装
-ensure-pnpm:
-	@command -v $(PNPM) >/dev/null 2>&1 || { \
-		echo ">> 未检测到 pnpm，尝试自动安装 pnpm@$(PNPM_VERSION)..."; \
-		(corepack enable >/dev/null 2>&1 && corepack prepare pnpm@$(PNPM_VERSION) --activate) \
-		|| npm install -g pnpm@$(PNPM_VERSION); \
+# 确保 yarn 可用：优先 corepack，失败再回退到 npm 全局安装
+ensure-yarn:
+	@command -v $(YARN) >/dev/null 2>&1 || { \
+		echo ">> 未检测到 yarn，尝试 corepack 自动安装..."; \
+		corepack enable >/dev/null 2>&1 || npm install -g yarn; \
 	}
 
 config:
@@ -97,11 +95,11 @@ serve:
 scheduler:
 	cd $(SERVER_DIR) && $(PY) -m flask sa scheduler
 
-web-dev: ensure-pnpm
-	cd web && WEB_ALLOWED_HOSTS='$(WEB_ALLOWED_HOSTS)' $(PNPM) run dev --host $(WEB_HOST)
+web-dev: ensure-yarn
+	cd web && WEB_ALLOWED_HOSTS='$(WEB_ALLOWED_HOSTS)' $(YARN) dev --host $(WEB_HOST)
 
-web-build: ensure-pnpm
-	cd web && $(PNPM) run build
+web-build: ensure-yarn
+	cd web && $(YARN) build
 
 # Sphinx 文档：依赖只有 sphinx / myst-parser / furo，装在同一个 venv 里即可
 docs:

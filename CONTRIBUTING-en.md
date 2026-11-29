@@ -39,7 +39,7 @@ mechanism you have in mind. A pull request is very welcome.
 **Environment**
 
 ```bash
-make setup          # backend dev requirements into .venv + pnpm install for the front end
+make setup          # backend dev requirements into .venv + yarn install for the front end
 make dev            # backend on 0.0.0.0:9514, reloads on change
 make web-dev        # front end on 127.0.0.1:5173, proxies /api and /raw/ to 9514
 ```

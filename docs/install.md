@@ -10,7 +10,7 @@
 | 组件 | 要求 | 说明 |
 | --- | --- | --- |
 | Python | 3.10+ | 后端 `server/`，包名 `sapic`（纯本地包，不做 `pip install`） |
-| Node.js | 23+、pnpm 12 | 只在构建 / 开发前端时需要 |
+| Node.js | 23+、yarn | 只在构建 / 开发前端时需要 |
 | 数据库 | PostgreSQL / MySQL / SQLite | 由 `sapic_db_url` 指定，默认 SQLite（`server/data/sapic.db`） |
 
 依赖由 `server/requirements/` 管理：`base.txt`（运行时，含内置钩子用到的 requests / Pillow /
@@ -21,9 +21,9 @@
 ## 源码运行
 
 ```bash
-# deps: backend into the repo-root .venv; the front end is a separate pnpm project
+# deps: backend into the repo-root .venv; the front end is a separate yarn project
 python3 -m venv .venv && ./.venv/bin/python -m pip install -r server/requirements/dev.txt
-(cd web && pnpm install)
+(cd web && yarn install)
 
 # inspect the effective config (defaults merged; check DATABASE_URL / STORAGE_DIR)
 (cd server && ../.venv/bin/python -c "import json; from sapic.basis.conf import load_config; print(json.dumps(load_config(), indent=2, ensure_ascii=False))")
@@ -38,7 +38,7 @@ python3 -m venv .venv && ./.venv/bin/python -m pip install -r server/requirement
 前端开发服务器单独启动，`/api` 与 `/raw/` 会代理到 9514：
 
 ```bash
-(cd web && pnpm run dev)     # 127.0.0.1:5173
+(cd web && yarn dev)     # 127.0.0.1:5173
 ```
 
 ```{note}

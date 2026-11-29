@@ -40,9 +40,9 @@ pip package can add a new object store or identity provider without touching the
 ```bash
 git clone https://github.com/sapicd/sapic && cd sapic
 
-# Dependencies: the backend goes into .venv at the repo root, the front end is its own pnpm project
+# Dependencies: the backend goes into .venv at the repo root, the front end is its own yarn project
 python3 -m venv .venv && ./.venv/bin/python -m pip install -r server/requirements/dev.txt
-(cd web && pnpm install)
+(cd web && yarn install)
 
 # Create an admin (sapic_env=dev uses the built-in defaults when server/.cfg is absent)
 (cd server && FLASK_APP=sapic sapic_env=dev ../.venv/bin/python -m flask sa create-admin -u admin -p 'your-password')
@@ -51,7 +51,7 @@ python3 -m venv .venv && ./.venv/bin/python -m pip install -r server/requirement
 (cd server && FLASK_APP=sapic sapic_env=dev ../.venv/bin/python -m flask run --host 0.0.0.0 --port 9514 --reload)
 
 # In another terminal: front end on http://127.0.0.1:5173 (/api and /raw/ proxy to 9514)
-(cd web && pnpm run dev)
+(cd web && yarn dev)
 ```
 
 > The `Makefile` at the repository root is only a convenience wrapper for local development
