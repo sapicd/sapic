@@ -93,10 +93,6 @@ class BaseConfig:
     #: Session lifetime (seconds).
     SESSION_TTL: int = 7 * 24 * 3600
 
-    #: Feature switches.
-    ALLOW_REGISTER: bool = True
-    ALLOW_ANONYMOUS_UPLOAD: bool = False
-
     #: Background jobs (expired-image purge + moderation scan). Several workers
     #: race for one file lock under ``data/``, so only one of them lives the
     #: schedule and no Redis/queue is needed. Set ``sapic_scheduler=0`` when a

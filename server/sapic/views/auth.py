@@ -134,9 +134,7 @@ def _password_login_enabled() -> bool:
 def register():
     if not _password_login_enabled():
         raise ApiError("password login is disabled", ErrorCode.FORBIDDEN, 403)
-    if not current_app.config.get("ALLOW_REGISTER", True) or not get_setting(
-        "allow_register", True
-    ):
+    if not get_setting("allow_register", True):
         raise ApiError("registration is disabled", ErrorCode.FORBIDDEN, 403)
 
     data = _payload()

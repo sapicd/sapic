@@ -907,9 +907,7 @@ def uploads_enabled() -> bool:
 
 
 def anonymous_upload_allowed() -> bool:
-    """Anonymous uploads are on when either the deploy flag or the site setting is."""
-    if current_app.config.get("ALLOW_ANONYMOUS_UPLOAD", False):
-        return True
+    """Anonymous uploads are on when the site setting says so."""
     return bool(get_setting("allow_anonymous_upload", False))
 
 
