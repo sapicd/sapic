@@ -1,12 +1,12 @@
 # -*- coding: utf-8 -*-
 """sapic.libs.access
 
-IP based access control for image delivery (``/raw/<sha>``).
+IP and User-Agent based access control, applied site-wide to every request
+via ``before_request``.
 
-The rule is site-wide and only has two shapes: an allow list (everything else is
-refused) or a deny list. Both accept bare addresses and CIDR blocks, IPv4 and
-IPv6. An empty list disables the rule instead of locking the site out — a typo in
-the admin form must not black-hole every image.
+- IP allow/deny (``ip_access_mode`` / ``ip_access_list``)
+- User-Agent filtering (``ua_control_enabled`` / ``ua_allow_empty`` /
+  ``ua_block_keywords``)
 
 ``request.remote_addr`` is what gets classified, so behind a reverse proxy the
 deployment needs ``sapic_proxyfix=1`` (``X-Forwarded-For``) for this to see the
@@ -93,25 +93,67 @@ def _address(value):
         return None
 
 
-def ip_allowed(client_ip: str | None = None) -> bool:
-    """Whether the current request may fetch ``/raw`` under the site rule.
+def _is_site_ip_allowed(client_ip: str | None = None) -> bool:
+    """Whether the client IP may access the site at all.
 
-    A missing/unparsable client address passes: refusing it would turn a proxy
-    misconfiguration into a site outage, and the rule is a traffic guard, not an
-    authentication mechanism.
+    Loopback addresses (127.0.0.0/8, ::1) always pass so a misconfiguration
+    can never lock the admin out. Same safety defaults otherwise: a broken
+    list (empty, unparsable address, unknown mode) passes.
     """
-    mode = str(get_setting("raw_ip_mode") or "off").strip().lower()
+    mode = str(get_setting("ip_access_mode") or "off").strip().lower()
     if mode not in ("allow", "deny"):
         return True
-    networks = parse_ip_list(get_setting("raw_ip_list"))
+    networks = parse_ip_list(get_setting("ip_access_list"))
     if not networks:
         return True
 
     address = _address(request.remote_addr if client_ip is None else client_ip)
     if address is None:
         return True
+    if address.is_loopback:
+        return True
     inside = any(
         address.version == network.version and address in network
         for network in networks
     )
     return inside if mode == "allow" else not inside
+
+
+def _is_ua_allowed() -> bool:
+    """Whether the current request's User-Agent passes the filter.
+
+    Returns ``True`` when UA control is disabled or the UA is acceptable.
+    """
+    if not get_setting("ua_control_enabled"):
+        return True
+
+    ua = (request.headers.get("User-Agent") or "").strip()
+
+    if not ua:
+        return bool(get_setting("ua_allow_empty"))
+
+    block_keywords = str(get_setting("ua_block_keywords") or "").strip()
+    if not block_keywords:
+        return True
+
+    ua_lower = ua.lower()
+    for keyword in _SPLIT_RE.split(block_keywords):
+        if keyword and keyword.lower() in ua_lower:
+            return False
+
+    return True
+
+
+def check_site_access() -> str | None:
+    """Run all site-wide access checks for the current request.
+
+    Returns ``None`` when access is allowed, or a short reason string (for
+    logging) when blocked. The caller should abort with 403.
+    """
+    if not _is_site_ip_allowed():
+        return "IP not in access list"
+
+    if not _is_ua_allowed():
+        return "User-Agent blocked"
+
+    return None

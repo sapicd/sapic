@@ -182,6 +182,39 @@ def test_failed_rows_do_not_starve_the_rest_of_the_queue(
     assert manager.calls[-1]["sha"] == shas[-1]
 
 
+def test_retry_due_failures_wait_until_new_images_are_scanned(
+    app, client, monkeypatch
+):
+    from sapic.libs import review as review_mod
+
+    csrf = register_and_login(client)
+    old_sha = upload(client, csrf, filename="old.png").get_json()["data"]["image"]["sha"]
+
+    manager = use_manager(monkeypatch, code=1, verdict="", message="HTTP 400")
+    with app.app_context():
+        assert review_pending()["failed"] == 1
+        image = Image.get(Image.sha == old_sha)
+        image.reviewed_at -= review_mod.RETRY_DELAY + 1
+        image.save(only=[Image.reviewed_at])
+
+    new_sha = upload(client, csrf, filename="new.png").get_json()["data"]["image"]["sha"]
+
+    #: 老图已经失败过、退避也已到期，但新图从未送审，必须先扫新图。
+    manager.code = 0
+    manager.verdict = "pass"
+    with app.app_context():
+        assert review_pending(limit=1)["scanned"] == 1
+    assert manager.calls[-1]["sha"] == new_sha
+    with app.app_context():
+        assert Image.get(Image.sha == new_sha).review_state == REVIEW_PASS
+        assert Image.get(Image.sha == old_sha).review_state is None
+
+    #: 首轮覆盖完之后才回头重试失败图。
+    with app.app_context():
+        assert review_pending(limit=1)["scanned"] == 1
+    assert manager.calls[-1]["sha"] == old_sha
+
+
 def test_invalid_verdict_records_why(app, client, monkeypatch):
     csrf = register_and_login(client)
     sha = upload(client, csrf).get_json()["data"]["image"]["sha"]
@@ -210,6 +243,31 @@ def test_payload_hands_the_hook_a_public_url(app, client, monkeypatch):
     assert payload["sha"] == sha
     assert payload["src"] == "/raw/%s" % sha
     assert payload["url"] == "https://img.example.com/raw/%s" % sha
+    assert payload["raw_url"] == "https://img.example.com/raw/%s" % sha
+    assert payload["direct_url"] == ""
+
+
+def test_payload_exposes_direct_url_without_changing_legacy_url(
+    app, client, monkeypatch
+):
+    #: 新钩子读 direct_url，老钩子仍拿原来的 /raw 地址。
+    monkeypatch.setitem(app.config, "EXTERNAL_BASE_URL", "https://img.example.com")
+    csrf = register_and_login(client)
+    sha = upload(client, csrf).get_json()["data"]["image"]["sha"]
+    with app.app_context():
+        image = Image.get(Image.sha == sha)
+        replica = replicas_for(image)[0]
+        replica.url = "https://cdn.example.test/files/photo.png"
+        replica.save(only=[ImageBackend.url])
+    manager = use_manager(monkeypatch, verdict="pass")
+
+    with app.app_context():
+        review_pending()
+
+    payload = manager.calls[0]
+    assert payload["url"] == "https://img.example.com/raw/%s" % sha
+    assert payload["direct_url"] == "https://cdn.example.test/files/photo.png"
+    assert payload["raw_url"] == "https://img.example.com/raw/%s" % sha
 
 
 def test_payload_falls_back_to_public_replica_url(app, client, monkeypatch):

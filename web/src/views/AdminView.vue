@@ -1,5 +1,5 @@
 <script setup>
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 
 import { api, errorMessage } from '@/api/client'
 import HookSlot from '@/components/hook/HookSlot.vue'
@@ -19,7 +19,12 @@ const form = ref({
 })
 const loading = ref(false)
 const editable = ref([])
-const tab = ref('site')
+const TABS = ['site', 'upload', 'security', 'system', 'mail']
+const tabFromHash = () => {
+  const name = window.location.hash.slice(1)
+  return TABS.includes(name) ? name : 'site'
+}
+const tab = ref(tabFromHash())
 const saving = ref(false)
 const testMailTo = ref('')
 const testingMail = ref(false)
@@ -72,7 +77,22 @@ async function sendTestMail() {
   }
 }
 
-onMounted(loadSettings)
+function onHashChange() {
+  const name = tabFromHash()
+  if (name !== tab.value) tab.value = name
+}
+
+watch(tab, (name) => {
+  if (window.location.hash.slice(1) !== name) {
+    window.location.hash = name
+  }
+})
+
+onMounted(() => {
+  loadSettings()
+  window.addEventListener('hashchange', onHashChange)
+})
+onUnmounted(() => window.removeEventListener('hashchange', onHashChange))
 </script>
 
 <template>
@@ -222,14 +242,6 @@ onMounted(loadSettings)
               </el-select>
               <span class="form-suffix">{{ t('adminSite.linkModeHint') }}</span>
             </el-form-item>
-            <el-form-item :label="t('adminSite.rawRateLimit')">
-              <el-input-number v-model="form.raw_rate_limit" :min="0" :max="60000" />
-              <span class="form-suffix">{{ t('adminSite.rawRateLimitHint') }}</span>
-            </el-form-item>
-            <el-form-item :label="t('adminSite.hotlinkAllowEmpty')">
-              <el-switch v-model="form.hotlink_allow_empty" />
-              <span class="form-suffix">{{ t('adminSite.hotlinkAllowEmptyHint') }}</span>
-            </el-form-item>
             <el-form-item :label="t('adminSite.fetchProxy')">
               <el-input
                 v-model="form.upload_fetch_proxy"
@@ -240,32 +252,62 @@ onMounted(loadSettings)
           </el-form>
         </el-tab-pane>
 
-        <el-tab-pane :label="t('adminSite.tabSystem')" name="system">
+        <el-tab-pane :label="t('adminSite.tabSecurity')" name="security">
           <el-form :label-width="labelWidth">
             <el-form-item :label="t('adminSite.apiRateLimit')">
               <el-input-number v-model="form.api_rate_limit" :min="0" :max="6000" />
               <span class="form-suffix">{{ t('adminSite.apiRateLimitHint') }}</span>
             </el-form-item>
-            <el-form-item :label="t('adminSite.rawIpMode')">
-              <el-select v-model="form.raw_ip_mode" style="width: 220px">
-                <el-option value="off" :label="t('adminSite.rawIpModeOff')" />
-                <el-option value="allow" :label="t('adminSite.rawIpModeAllow')" />
-                <el-option value="deny" :label="t('adminSite.rawIpModeDeny')" />
+            <el-form-item :label="t('adminSite.rawRateLimit')">
+              <el-input-number v-model="form.raw_rate_limit" :min="0" :max="60000" />
+              <span class="form-suffix">{{ t('adminSite.rawRateLimitHint') }}</span>
+            </el-form-item>
+            <el-form-item :label="t('adminSite.hotlinkAllowEmpty')">
+              <el-switch v-model="form.hotlink_allow_empty" />
+              <span class="form-suffix">{{ t('adminSite.hotlinkAllowEmptyHint') }}</span>
+            </el-form-item>
+            <el-divider />
+            <el-form-item :label="t('adminSite.ipAccessMode')">
+              <el-select v-model="form.ip_access_mode" style="width: 220px">
+                <el-option value="off" :label="t('adminSite.ipAccessModeOff')" />
+                <el-option value="allow" :label="t('adminSite.ipAccessModeAllow')" />
+                <el-option value="deny" :label="t('adminSite.ipAccessModeDeny')" />
               </el-select>
-              <span class="form-suffix">{{ t('adminSite.rawIpModeHint') }}</span>
+              <span class="form-suffix">{{ t('adminSite.ipAccessModeHint') }}</span>
             </el-form-item>
             <el-form-item
-              v-if="form.raw_ip_mode && form.raw_ip_mode !== 'off'"
-              :label="t('adminSite.rawIpList')"
+              v-if="form.ip_access_mode && form.ip_access_mode !== 'off'"
+              :label="t('adminSite.ipAccessList')"
             >
               <el-input
-                v-model="form.raw_ip_list"
+                v-model="form.ip_access_list"
                 type="textarea"
                 :rows="3"
-                :placeholder="t('adminSite.rawIpListPlaceholder')"
+                :placeholder="t('adminSite.ipAccessListPlaceholder')"
               />
-              <span class="form-suffix">{{ t('adminSite.rawIpListHint') }}</span>
+              <span class="form-suffix">{{ t('adminSite.ipAccessListHint') }}</span>
             </el-form-item>
+            <el-divider />
+            <el-form-item :label="t('adminSite.uaControlEnabled')">
+              <el-switch v-model="form.ua_control_enabled" />
+              <span class="form-suffix">{{ t('adminSite.uaControlEnabledHint') }}</span>
+            </el-form-item>
+            <el-form-item :label="t('adminSite.uaAllowEmpty')">
+              <el-switch v-model="form.ua_allow_empty" />
+              <span class="form-suffix">{{ t('adminSite.uaAllowEmptyHint') }}</span>
+            </el-form-item>
+            <el-form-item :label="t('adminSite.uaBlockKeywords')">
+              <el-input
+                v-model="form.ua_block_keywords"
+                :placeholder="t('adminSite.uaBlockKeywordsPlaceholder')"
+              />
+              <span class="form-suffix">{{ t('adminSite.uaBlockKeywordsHint') }}</span>
+            </el-form-item>
+          </el-form>
+        </el-tab-pane>
+
+        <el-tab-pane :label="t('adminSite.tabSystem')" name="system">
+          <el-form :label-width="labelWidth">
             <el-form-item :label="t('adminSite.plaza')">
               <el-switch v-model="form.plaza_enabled" />
               <span class="form-suffix">{{ t('adminSite.plazaHint') }}</span>

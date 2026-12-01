@@ -26,6 +26,7 @@ def create_app(config: dict | None = None) -> Flask:
     from .basis.errors import register_error_handlers
     from .basis.log import init_app as init_log
     from .cli import sa_cli
+    from .libs.access import check_site_access
     from .libs.auth import init_app as init_auth
     from .libs.cache import init_app as init_cache
     from .libs.hook import init_app as init_hooks
@@ -71,6 +72,30 @@ def create_app(config: dict | None = None) -> Flask:
     @app.before_request
     def _request_id():
         g.request_id = request.headers.get("X-Request-Id") or uuid4().hex[:16]
+
+    @app.before_request
+    def _site_access_control():
+        """Site-wide IP and User-Agent access guard.
+
+        Runs before auth and rate limiting so blocked clients are rejected with
+        minimal resource use; OPTIONS and the health endpoint are exempt so
+        monitoring still works.
+        """
+        if request.method == "OPTIONS":
+            return None
+        if request.path == "/api/v2/health":
+            return None
+        reason = check_site_access()
+        if reason:
+            app.logger.warning(
+                "access denied: %s (path=%s, ip=%s, ua=%s)",
+                reason,
+                request.path,
+                request.remote_addr,
+                request.headers.get("User-Agent", "")[:200],
+            )
+            from .basis.errors import ApiError, ErrorCode
+            raise ApiError("access denied", ErrorCode.FORBIDDEN, 403)
 
     #: 放在鉴权与 request_id 之后：已登录用户按账号计数、匿名按 IP 计数，
     #: 429 响应也能带上 request_id。

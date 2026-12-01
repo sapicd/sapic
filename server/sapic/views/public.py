@@ -31,7 +31,6 @@ from flask import (
 
 from ..basis.common import as_bool
 from ..basis.errors import ApiError, ErrorCode
-from ..libs.access import ip_allowed
 from ..libs.auth import current_user
 from ..libs.cache import RAW_KEY, get_cache
 from ..libs.hotlink import HOTLINK_BLOCK, HOTLINK_PASS, hotlink_verdict
@@ -272,9 +271,7 @@ def _cached_target(key: str) -> dict | None:
 
 @bp.get("/raw/<sha>")
 def image(sha: str):
-    #: IP 规则最便宜，放在最前面：被挡的请求连一次数据库查询都不做。
-    if not ip_allowed():
-        return _denied()
+    #: IP 访问控制在全局 before_request 已执行，不再在这里重复判断。
 
     #: 过期图片在清理任务跑之前也必须 404，不能继续对外输出。
     row = Image.get_or_none((Image.sha == sha) & live_condition())

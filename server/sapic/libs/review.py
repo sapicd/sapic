@@ -67,6 +67,11 @@ def pending_query(limit: int = REVIEW_BATCH):
     Private images are never sent to a moderator: the content-safety service
     cannot fetch an authenticated ``/raw`` link, and paying to judge content
     the public cannot see is pointless.
+
+    Never-seen rows always outrank failed rows whose backoff has expired: the
+    first pass must cover every image before a broken hook can spend the next
+    round re-submitting the same failures and starving newly uploaded images.
+    Within each tier the order stays oldest-first.
     """
     stale = now() - STALE_CLAIM
     retry_due = now() - RETRY_DELAY
@@ -88,7 +93,7 @@ def pending_query(limit: int = REVIEW_BATCH):
                 | ((Image.review_state == REVIEW_RUNNING) & (Image.reviewed_at < stale))
             ),
         )
-        .order_by(Image.created_at, Image.id)
+        .order_by(Image.reviewed_at.is_null().desc(), Image.created_at, Image.id)
         .limit(limit)
     )
 
@@ -125,25 +130,37 @@ def _claim(image: Image) -> bool:
 def image_payload(image: Image) -> dict:
     """Metadata handed to a moderator; deliberately not the ORM row.
 
-    ``url`` is an address a third-party reviewer can actually fetch: the
-    configured ``EXTERNAL_BASE_URL`` + ``/raw/<sha>`` first, then a registered
-    external link or the top public replica's direct URL. Private images never
-    reach this function (see :func:`pending_query`), so no authenticated route
-    is handed out.
+    ``url`` keeps its legacy meaning for existing hooks: the configured
+    ``EXTERNAL_BASE_URL`` + ``/raw/<sha>`` first, then a registered external
+    link or the top public replica's direct URL. ``direct_url`` exposes the
+    storage/source address explicitly to newer hooks, because many moderation
+    providers do not follow the ``302`` that ``/raw`` returns for public
+    images. ``raw_url`` is the site address even when a direct link exists.
+    Private images never reach this function (see :func:`pending_query`), so
+    no authenticated route is handed out.
     """
     base = str(current_app.config.get("EXTERNAL_BASE_URL") or "").rstrip("/")
     src = "/raw/%s" % image.sha
-    url = base + src if base else ""
-    if not url and image.source_url:
-        url = image.source_url
-    if not url:
+    raw_url = base + src if base else ""
+
+    direct_url = str(image.source_url or "").strip()
+    if not direct_url:
         #: 多副本（如 up2local + 公开桶）按优先级排序，第一个可能是本地
         #: ``/raw/<sha>`` 相对路径——不能因此放弃，逐个找带 http 直链的公开副本。
         for replica in replicas_for(image):
-            candidate = public_src(replica) or ""
+            candidate = str(public_src(replica) or "").strip()
             if candidate.startswith(("http://", "https://")):
-                url = candidate
+                direct_url = candidate
                 break
+    if direct_url and not direct_url.startswith(("http://", "https://")):
+        direct_url = ""
+
+    #: ``url`` 的优先级保持不变，老钩子拿到的仍是和以前一样的地址。
+    url = raw_url
+    if not url and image.source_url:
+        url = str(image.source_url).strip()
+    if not url:
+        url = direct_url
     if url and not url.startswith(("http://", "https://")):
         url = ""
     return {
@@ -161,6 +178,8 @@ def image_payload(image: Image) -> dict:
         "created_at": image.created_at,
         "src": src,
         "url": url,
+        "direct_url": direct_url,
+        "raw_url": raw_url,
     }
 
 

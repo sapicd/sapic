@@ -57,14 +57,22 @@ DEFAULTS = {
     "link_mode": "raw",
     #: ``/raw`` 单客户端限速（次 / 分钟，0 关闭）：图片请求量大，单独一档，
     #: 与 ``api_rate_limit`` 互不影响。
-    "raw_rate_limit": 600,
-    #: ``/raw`` 的 IP 访问控制：``off`` / ``allow``（仅列表内） / ``deny``（排除列表）。
-    "raw_ip_mode": "off",
-    #: IP / CIDR 列表，逗号或换行分隔；解析规则见 ``libs/access.py``。
-    "raw_ip_list": "",
+    "raw_rate_limit": 100,
     #: 没有 ``Referer`` 的 ``/raw`` 请求是否放行（直开图片、聊天工具预览都不带
     #: Referer）。站点级开关：用户只维护自己的放行域名，规则强度由管理员定。
     "hotlink_allow_empty": True,
+    #: 安全
+    #: 全站 IP 访问控制：``off`` / ``allow``（仅列表内） / ``deny``（排除列表）。
+    #: 作用于所有页面、API 与 ``/raw`` 图片请求，一套规则覆盖全站。
+    "ip_access_mode": "off",
+    #: IP / CIDR 列表，逗号或换行分隔；列表为空时规则不生效。
+    "ip_access_list": "",
+    #: 是否启用 User-Agent 过滤（拦截爬虫/蜘蛛/扫描器）。
+    "ua_control_enabled": True,
+    #: 没有 User-Agent 的请求是否放行（很多爬虫不带 UA）。
+    "ua_allow_empty": True,
+    #: User-Agent 屏蔽关键词，逗号分隔，不区分大小写（如 bot,spider,crawler,scanner）。
+    "ua_block_keywords": "bot,spider,crawler,scanner,semrush,ahrefs,bytespider,petalbot,dotbot,blexbot,mj12bot",
     #: 系统
     "allow_register": True,
     "register_review": False,

@@ -42,6 +42,7 @@ _STR_KEYS = {
     "site_keywords",
     "site_logo",
     "site_name",
+    "ua_block_keywords",
     "upload_allowed_ext",
     "upload_fetch_proxy",
     "upload_notice",
@@ -79,6 +80,8 @@ _BOOL_KEYS = {
     "storage_replica",
     "register_review",
     "review_auto_purge",
+    "ua_allow_empty",
+    "ua_control_enabled",
     "upload_enabled",
 }
 
@@ -96,7 +99,7 @@ EDITABLE_KEYS = sorted(
     | _BOOL_KEYS
     | set(_FLOAT_KEYS)
     | set(_ENUM_KEYS)
-    | {"raw_ip_mode", "raw_ip_list", "smtp"}
+    | {"ip_access_mode", "ip_access_list", "smtp"}
 )
 
 
@@ -198,12 +201,12 @@ def _clean(key: str, value):
             )
         return text
 
-    if key == "raw_ip_mode":
+    if key == "ip_access_mode":
         return clean_mode(value)
 
-    if key == "raw_ip_list":
+    if key == "ip_access_list":
         if not isinstance(value, str):
-            raise ApiError("raw_ip_list must be a string", ErrorCode.PARAM_ERROR)
+            raise ApiError("ip_access_list must be a string", ErrorCode.PARAM_ERROR)
         return validate_ip_list(value)
 
     if key in _STR_KEYS:

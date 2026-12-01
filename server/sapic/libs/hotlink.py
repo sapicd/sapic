@@ -71,7 +71,14 @@ def allow_empty_referer() -> bool:
 
 
 def hotlink_verdict(image: Image, public: bool) -> str:
-    """Classify the running ``/raw/<sha>`` request against the owner's rules."""
+    """Classify the running ``/raw/<sha>`` request against the owner's rules.
+
+    The per-user ``hotlink_enabled`` toggle is always evaluated first: a user
+    who hasn't opted in to hotlink protection is never blocked here, regardless
+    of the site-wide ``hotlink_allow_empty`` setting.  That setting only acts as
+    a floor when the owner *has* enabled protection — it decides whether a
+    request without a ``Referer`` should still pass.
+    """
     if not public:
         return HOTLINK_OFF
     owner = image.owner

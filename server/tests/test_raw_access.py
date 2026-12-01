@@ -3,6 +3,7 @@
 
 import io
 
+from sapic.libs.access import _is_site_ip_allowed
 from sapic.libs.cache import RAW_KEY, Cache, get_cache
 from sapic.libs.ratelimit import forget_rate_limit
 from sapic.libs.settings import set_setting
@@ -60,9 +61,23 @@ def test_link_mode_defaults_to_raw(app, client):
 def test_empty_ip_list_disables_the_rule(app, client):
     csrf = register_and_login(client)
     sha = upload(client, csrf)
-    set_site(app, raw_ip_mode="deny")
+    set_site(app, ip_access_mode="deny")
 
-    #: 规则开着但列表为空：不能因此把全站图片锁死。
+    #: 规则开着但列表为空：不能因此把全站锁死。
+    assert client.get("/raw/%s" % sha).status_code == 200
+
+
+def test_loopback_always_allowed(app, client):
+    """127.0.0.1 和 ::1 无论规则如何都放行，防止误配置把自己锁在外面。"""
+    csrf = register_and_login(client)
+    sha = upload(client, csrf)
+
+    #: deny 模式把 127.0.0.0/8 写入黑名单也不能拦住本机。
+    set_site(app, ip_access_mode="deny", ip_access_list="127.0.0.0/8")
+    assert client.get("/raw/%s" % sha).status_code == 200
+
+    #: allow 模式只放行 10.0.0.0/8，本机不在列表但也必须放行。
+    set_site(app, ip_access_mode="allow", ip_access_list="10.0.0.0/8")
     assert client.get("/raw/%s" % sha).status_code == 200
 
 
@@ -71,31 +86,41 @@ def test_ip_deny_blocks_the_listed_network(app, client):
     sha = upload(client, csrf)
     assert client.get("/raw/%s" % sha).status_code == 200
 
-    set_site(app, raw_ip_mode="deny", raw_ip_list="127.0.0.0/8")
-    blocked = client.get("/raw/%s" % sha)
-    assert blocked.status_code == 403
-    #: 拒绝结果绝不能被缓存住。
-    assert blocked.headers["Cache-Control"] == "no-store"
+    set_site(app, ip_access_mode="deny", ip_access_list="10.0.0.0/8")
+    with app.app_context():
+        #: 10.1.2.3 在 10.0.0.0/8 范围内 → 被拒绝。
+        assert not _is_site_ip_allowed("10.1.2.3")
+        #: 外部地址不在列表内 → 放行。
+        assert _is_site_ip_allowed("8.8.8.8")
 
 
 def test_ip_allow_list_must_cover_the_client(app, client):
     csrf = register_and_login(client)
     sha = upload(client, csrf)
 
-    set_site(app, raw_ip_mode="allow", raw_ip_list="10.0.0.0/8")
-    assert client.get("/raw/%s" % sha).status_code == 403
+    set_site(app, ip_access_mode="allow", ip_access_list="10.0.0.0/8")
+    with app.app_context():
+        #: 只在列表内的 IP 才放行。
+        assert _is_site_ip_allowed("10.1.2.3")
+        assert not _is_site_ip_allowed("8.8.8.8")
 
-    set_site(app, raw_ip_mode="allow", raw_ip_list="127.0.0.1, 10.0.0.0/8")
-    assert client.get("/raw/%s" % sha).status_code == 200
+    set_site(app, ip_access_mode="allow", ip_access_list="8.8.8.8, 10.0.0.0/8")
+    with app.app_context():
+        assert _is_site_ip_allowed("10.1.2.3")
+        assert _is_site_ip_allowed("8.8.8.8")
+        assert not _is_site_ip_allowed("1.1.1.1")
 
 
 def test_ipv6_entries_do_not_match_ipv4_clients(app, client):
     csrf = register_and_login(client)
     sha = upload(client, csrf)
 
-    set_site(app, raw_ip_mode="allow", raw_ip_list="::1/128")
-    #: 测试客户端是 IPv4；v6 规则不该误伤 v4 请求（版本不同 = 不在列表内）。
-    assert client.get("/raw/%s" % sha).status_code == 403
+    set_site(app, ip_access_mode="allow", ip_access_list="::1/128")
+    #: IPv4 地址不在纯 v6 的 allow 列表内 → 被拒绝。
+    with app.app_context():
+        assert not _is_site_ip_allowed("10.0.0.1")
+        #: IPv6 loopback 不在列表中但也必须放行。
+        assert _is_site_ip_allowed("::1")
 
 
 def test_raw_rate_limit_is_separate_from_the_api_budget(app, client):
@@ -206,8 +231,8 @@ def test_raw_settings_are_validated_and_normalised(app, client):
 
     for payload in (
         {"link_mode": "weird"},
-        {"raw_ip_mode": "maybe"},
-        {"raw_ip_list": "not-an-ip"},
+        {"ip_access_mode": "maybe"},
+        {"ip_access_list": "not-an-ip"},
         {"raw_rate_limit": -1},
         {"raw_rate_limit": 60001},
     ):
@@ -219,8 +244,8 @@ def test_raw_settings_are_validated_and_normalised(app, client):
         "/api/v2/settings",
         json={
             "link_mode": "direct",
-            "raw_ip_mode": "deny",
-            "raw_ip_list": "10.0.0.0/8, 192.168.1.10",
+            "ip_access_mode": "deny",
+            "ip_access_list": "10.0.0.0/8, 192.168.1.10",
             "raw_rate_limit": 300,
             "hotlink_allow_empty": False,
         },
@@ -229,8 +254,8 @@ def test_raw_settings_are_validated_and_normalised(app, client):
     assert response.status_code == 200, response.get_json()
     items = response.get_json()["data"]["items"]
     assert items["link_mode"] == "direct"
-    assert items["raw_ip_mode"] == "deny"
+    assert items["ip_access_mode"] == "deny"
     #: 单个地址按 /32 归一，重复项去重。
-    assert items["raw_ip_list"] == "10.0.0.0/8,192.168.1.10/32"
+    assert items["ip_access_list"] == "10.0.0.0/8,192.168.1.10/32"
     assert items["raw_rate_limit"] == 300
     assert items["hotlink_allow_empty"] is False

@@ -432,6 +432,9 @@ onMounted(load)
     </el-dialog>
 
     <el-dialog v-model="migrateDialog" :title="t('backends.migrateTitle')" width="480px">
+      <el-alert type="info" :closable="false" style="margin-bottom: 16px">
+        {{ t('backends.migrateHint') }}
+      </el-alert>
       <p v-if="migrateRow" class="hint">
         {{ t('backends.migrateConfirm', { name: migrateRow.name, count: migrateRow.replicas }) }}
       </p>
