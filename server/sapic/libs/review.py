@@ -30,7 +30,7 @@ from . import ext
 from .hook import get_hook_manager
 from .images import public_visibility_condition, purge_image
 from .settings import get_setting
-from .storage import public_src, replicas_for
+from .storage import public_src, replicas_for, thumb_suffix
 
 logger = logging.getLogger(__name__)
 
@@ -143,17 +143,29 @@ def image_payload(image: Image) -> dict:
     src = "/raw/%s" % image.sha
     raw_url = base + src if base else ""
 
+    rows = replicas_for(image)
     direct_url = str(image.source_url or "").strip()
     if not direct_url:
         #: 多副本（如 up2local + 公开桶）按优先级排序，第一个可能是本地
         #: ``/raw/<sha>`` 相对路径——不能因此放弃，逐个找带 http 直链的公开副本。
-        for replica in replicas_for(image):
+        for replica in rows:
             candidate = str(public_src(replica) or "").strip()
             if candidate.startswith(("http://", "https://")):
                 direct_url = candidate
                 break
     if direct_url and not direct_url.startswith(("http://", "https://")):
         direct_url = ""
+
+    #: 审核用缩略图直接拼在公开副本地址上；不经过 image_thumb()，因为调度器
+    #: 没有请求上下文，url_for() 在没有 SERVER_NAME 时会失败。
+    thumb_url = ""
+    if direct_url:
+        for replica in rows:
+            candidate = str(public_src(replica) or "").strip()
+            suffix = thumb_suffix(replica.backend)
+            if candidate.startswith(("http://", "https://")) and suffix:
+                thumb_url = candidate + suffix
+                break
 
     #: ``url`` 的优先级保持不变，老钩子拿到的仍是和以前一样的地址。
     url = raw_url
@@ -180,6 +192,7 @@ def image_payload(image: Image) -> dict:
         "url": url,
         "direct_url": direct_url,
         "raw_url": raw_url,
+        "thumb_url": thumb_url,
     }
 
 

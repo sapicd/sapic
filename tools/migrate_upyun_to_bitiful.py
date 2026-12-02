@@ -35,6 +35,15 @@ Usage::
         ... \
         --prefix "uploads/"
 
+    # 5) 两端凭据都走环境变量（命令行参数优先，避免密码出现在命令行/历史里）
+    export UPYUN_BUCKET=my-bucket
+    export UPYUN_USERNAME=operator
+    export UPYUN_PASSWORD='pwd'
+    export BITIFUL_BUCKET=my-bucket
+    export BITIFUL_ACCESS_KEY=AKxxxx
+    export BITIFUL_SECRET_KEY=SKxxxx
+    python tools/migrate_upyun_to_bitiful.py
+
 Requirements: 在 sapic 的 virtualenv 中运行（已含 upyun + boto3）。
 """
 
@@ -42,6 +51,7 @@ from __future__ import annotations
 
 import argparse
 import mimetypes
+import os
 import sys
 import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
@@ -89,18 +99,42 @@ def _parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     )
     # 又拍云
     g = parser.add_argument_group("又拍云（源）")
-    g.add_argument("--upyun-bucket", required=True, help="又拍云存储桶名称")
-    g.add_argument("--upyun-username", required=True, help="又拍云操作员")
-    g.add_argument("--upyun-password", required=True, help="又拍云操作员密码")
+    g.add_argument(
+        "--upyun-bucket",
+        default=os.getenv("UPYUN_BUCKET"),
+        help="又拍云存储桶名称（或 UPYUN_BUCKET 环境变量）",
+    )
+    g.add_argument(
+        "--upyun-username",
+        default=os.getenv("UPYUN_USERNAME"),
+        help="又拍云操作员（或 UPYUN_USERNAME 环境变量）",
+    )
+    g.add_argument(
+        "--upyun-password",
+        default=os.getenv("UPYUN_PASSWORD"),
+        help="又拍云操作员密码（或 UPYUN_PASSWORD 环境变量）",
+    )
     g.add_argument(
         "--upyun-timeout", type=int, default=60, help="又拍云请求超时秒数 (默认 60)"
     )
 
     # 缤纷云
     g = parser.add_argument_group("缤纷云 S4（目标）")
-    g.add_argument("--bitiful-bucket", required=True, help="缤纷云 S4 存储桶名称")
-    g.add_argument("--bitiful-access-key", required=True, help="S4 AccessKey")
-    g.add_argument("--bitiful-secret-key", required=True, help="S4 SecretKey")
+    g.add_argument(
+        "--bitiful-bucket",
+        default=os.getenv("BITIFUL_BUCKET"),
+        help="缤纷云 S4 存储桶名称（或 BITIFUL_BUCKET 环境变量）",
+    )
+    g.add_argument(
+        "--bitiful-access-key",
+        default=os.getenv("BITIFUL_ACCESS_KEY"),
+        help="S4 AccessKey（或 BITIFUL_ACCESS_KEY 环境变量）",
+    )
+    g.add_argument(
+        "--bitiful-secret-key",
+        default=os.getenv("BITIFUL_SECRET_KEY"),
+        help="S4 SecretKey（或 BITIFUL_SECRET_KEY 环境变量）",
+    )
 
     # 迁移选项
     g = parser.add_argument_group("迁移选项")
@@ -149,7 +183,22 @@ def _parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         help="单个对象失败后的重试次数 (默认 3)",
     )
 
-    return parser.parse_args(argv)
+    args = parser.parse_args(argv)
+    #: 命令行参数优先；两者都没有时给出明确报错
+    for dest, env in (
+        ("upyun_bucket", "UPYUN_BUCKET"),
+        ("upyun_username", "UPYUN_USERNAME"),
+        ("upyun_password", "UPYUN_PASSWORD"),
+        ("bitiful_bucket", "BITIFUL_BUCKET"),
+        ("bitiful_access_key", "BITIFUL_ACCESS_KEY"),
+        ("bitiful_secret_key", "BITIFUL_SECRET_KEY"),
+    ):
+        if not getattr(args, dest):
+            parser.error(
+                "--%s 未提供：请传命令行参数或设置 %s 环境变量"
+                % (dest.replace("_", "-"), env)
+            )
+    return args
 
 
 # ---------------------------------------------------------------------------

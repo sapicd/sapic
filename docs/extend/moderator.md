@@ -33,6 +33,7 @@ def review_image(image, config=None) -> dict:
 | `url` | 绝对地址：优先 `sapic_external_base_url + /raw/<sha>`，否则用登记的外链或公开副本直链（保持旧钩子的兼容语义） |
 | `direct_url` | 公开副本或外链的直链；没有直链时为空字符串。多数内容安全 API 不跟随 `/raw` 的 302，新钩子应优先读它 |
 | `raw_url` | `sapic_external_base_url + /raw/<sha>`；未配置对外基址时为空字符串 |
+| `thumb_url` | 公开副本直链 + 后端 `thumb_suffix`；没有缩略图能力时为空字符串 |
 
 `config` 是该钩子自己的配置（`hooks_config[<name>]`），字段由 `hook_manifest()` 的
 `config_schema` 声明，与其他钩子一致。

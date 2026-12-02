@@ -270,6 +270,31 @@ def test_payload_exposes_direct_url_without_changing_legacy_url(
     assert payload["raw_url"] == "https://img.example.com/raw/%s" % sha
 
 
+def test_payload_exposes_thumbnail_url(app, client, monkeypatch):
+    monkeypatch.setitem(app.config, "EXTERNAL_BASE_URL", "https://img.example.com")
+    from sapic.models.storage import StorageBackend
+
+    csrf = register_and_login(client)
+    sha = upload(client, csrf).get_json()["data"]["image"]["sha"]
+    with app.app_context():
+        image = Image.get(Image.sha == sha)
+        replica = replicas_for(image)[0]
+        replica.url = "https://cdn.example.test/files/photo.png"
+        replica.save(only=[ImageBackend.url])
+        backend = replica.backend
+        backend.config = {"thumb_suffix": "?imageView2/2/w/2000"}
+        backend.save(only=[StorageBackend.config])
+    manager = use_manager(monkeypatch, verdict="pass")
+
+    with app.app_context():
+        review_pending()
+
+    payload = manager.calls[0]
+    assert payload["thumb_url"] == (
+        "https://cdn.example.test/files/photo.png?imageView2/2/w/2000"
+    )
+
+
 def test_payload_falls_back_to_public_replica_url(app, client, monkeypatch):
     monkeypatch.setitem(app.config, "EXTERNAL_BASE_URL", "")
     csrf = register_and_login(client)
