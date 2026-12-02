@@ -372,7 +372,7 @@ systemctl restart sapic        # incremental migrations run at startup
   把 `sapic_log_dir` 置空则只保留 stdout/stderr。
 - 每个请求都会带 `X-Request-Id`（也可由上游传入），排查时用它串日志。
 
-### 后台任务（到期清理、审核扫描与演示账号改密）
+### 后台任务（到期清理、审核扫描、演示账号改密与存储迁移）
 
 后台任务由进程内 APScheduler 驱动，随服务启动，**不需要 cron**：
 
@@ -380,13 +380,15 @@ systemctl restart sapic        # incremental migrations run at startup
 | --- | --- | --- |
 | 过期清理 | 600s（`sapic_scheduler_purge_interval`） | 删除到期图片的对象与元数据 |
 | 审核扫描 | 300s（`sapic_scheduler_review_interval`） | 调 `moderator` 钩子判定未审的图；无此钩子时直接跳过 |
-| 演示账号改密 | 60s 检查，实际间隔看后台设置 `demo_rotate_interval` | 把指定账号的密码重置回配置值；未开启时直接跳过 |
+| 演示账号改密 | 60s 检查，实际间隔看后台设置 `demo_rotate_interval`（默认每天） | 把指定账号的密码重置回配置值；未开启时直接跳过 |
+| 演示账号清图 | 60s 检查，实际间隔看后台设置 `demo_purge_interval`（默认 30 天） | 独立任务，分批硬删除该账号的图片与副本；未开启时直接跳过 |
+| 后端副本迁移 | 15s 检查任务队列 | 从后台提交、按序执行；每次只领一个任务，目标已有副本的图片自动跳过 |
 
 - **多 worker 选主**：每个 worker 启动时抢 `server/data/scheduler.lock` 的文件锁（`flock`），
   只有抢到的进程跑调度，其余跳过，所以 `gunicorn -w 4` 不会跑四份。
 - **多副本**：各 Pod 有独立数据卷时锁不共享，会各自跑一份。调度任务本身幂等
-  （清理按行、审核按行原子抢占），重复执行只是浪费；要严格单点就在 web 端设
-  `sapic_scheduler=0`，另起一个 `flask sa scheduler` 的独立 Deployment / systemd 服务。
+  （清理按行、审核按行原子抢占，迁移任务用条件更新领取），重复执行只是浪费；要严格
+  单点就在 web 端设 `sapic_scheduler=0`，另起一个 `flask sa scheduler` 的独立 Deployment / systemd 服务。
 - **独立进程跑**（web 让位）：
 
   ```bash

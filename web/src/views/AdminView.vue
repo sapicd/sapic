@@ -29,6 +29,14 @@ const saving = ref(false)
 const testMailTo = ref('')
 const testingMail = ref(false)
 
+//: 后端按秒存，界面按天填；清图默认每月一次。
+const purgeIntervalDays = computed({
+  get: () => Math.round((form.value.demo_purge_interval || 2592000) / 86400),
+  set: (value) => {
+    form.value.demo_purge_interval = Math.max(1, Number(value) || 1) * 86400
+  },
+})
+
 async function loadSettings() {
   loading.value = true
   try {
@@ -364,6 +372,19 @@ onUnmounted(() => window.removeEventListener('hashchange', onHashChange))
                     :step="60"
                   />
                   <span class="form-suffix">{{ t('adminSite.demoIntervalHint') }}</span>
+                </el-form-item>
+                <el-form-item :label="t('adminSite.demoPurgeEnabled')">
+                  <el-switch v-model="form.demo_purge_enabled" />
+                  <span class="form-suffix">{{ t('adminSite.demoPurgeEnabledHint') }}</span>
+                </el-form-item>
+                <el-form-item :label="t('adminSite.demoPurgeInterval')">
+                  <el-input-number
+                    v-model="purgeIntervalDays"
+                    :min="1"
+                    :max="365"
+                    :step="1"
+                  />
+                  <span class="form-suffix">{{ t('adminSite.demoPurgeIntervalHint') }}</span>
                 </el-form-item>
               </el-collapse-item>
             </el-collapse>

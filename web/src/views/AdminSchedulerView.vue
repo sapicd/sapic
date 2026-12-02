@@ -58,16 +58,41 @@ function demoText(reason) {
   return t(`adminScheduler.demo.${DEMO_REASONS[reason] || 'error'}`)
 }
 
+//: 清图是独立任务，reason 枚举和文案都与改密不同。
+const PURGE_REASONS = {
+  purged: 'purged',
+  disabled: 'disabled',
+  'not due': 'notDue',
+  'not configured': 'notConfigured',
+  'user not found': 'userNotFound',
+  'admin account': 'admin',
+  error: 'error',
+}
+
+function purgeText(result) {
+  const key = PURGE_REASONS[result?.reason] || 'error'
+  return t(`adminScheduler.demoPurge.${key}`, { n: result?.purged ?? 0 })
+}
+
 function resultText(job) {
   const last = job.last_run
   if (!last) return t('adminScheduler.never')
   if (!last.ok) return t('adminScheduler.failed')
   const result = last.result || {}
+  if (job.id === 'backend_migrate') {
+    return t('adminScheduler.migrated', {
+      n: (result.done ?? 0) + (result.failed ?? 0),
+      failed: result.failed ?? 0,
+    })
+  }
   if (job.id === 'purge_expired') {
     return t('adminScheduler.purged', { n: result.removed ?? 0 })
   }
   if (job.id === 'demo_rotate') {
     return demoText(result.reason)
+  }
+  if (job.id === 'demo_purge_images') {
+    return purgeText(result)
   }
   const text = t('adminScheduler.scanned', {
     scanned: result.scanned ?? 0,
@@ -112,6 +137,8 @@ async function runNow(row) {
       ElMessage.success(t('adminScheduler.purged', { n: data?.removed ?? 0 }))
     } else if (row.id === 'demo_rotate') {
       ElMessage.success(demoText(data?.demo?.reason))
+    } else if (row.id === 'demo_purge_images') {
+      ElMessage.success(purgeText(data?.purge))
     } else {
       const review = data?.review || {}
       ElMessage.success(

@@ -1,8 +1,12 @@
 # -*- coding: utf-8 -*-
 """``migrate_backend``: copy replicas to a target, optionally deleting the source."""
 
+import pytest
+
+from sapic.basis.errors import ApiError
+from sapic.libs import scheduler
 from sapic.libs import storage as storage_mod
-from sapic.models import Image, ImageBackend, StorageBackend
+from sapic.models import Image, ImageBackend, MigrationJob, StorageBackend
 
 
 def _backend(name: str) -> StorageBackend:
@@ -151,6 +155,7 @@ def test_migrate_copies_by_default_and_keeps_the_source(app, monkeypatch):
         "moved": 0,
         "copied": 1,
         "deleted": 0,
+        "skipped": 0,
         "failed": 0,
         "errors": [],
     }
@@ -166,3 +171,128 @@ def test_migrate_copies_by_default_and_keeps_the_source(app, monkeypatch):
         assert target.id in rows
         assert rows[target.id].object_key == "copied/copy.png"
         assert rows[target.id].state == "ok"
+
+
+def test_repeated_copy_skips_replicas_already_on_target(app, monkeypatch):
+    with app.app_context():
+        source = _backend("src")
+        target = _backend("dst")
+        image = _image("sha-repeat")
+        ImageBackend.create(
+            image=image,
+            backend=source,
+            object_key="a/sha-repeat.png",
+            state="ok",
+            is_primary=True,
+        )
+        writes = []
+
+        def save(backend, sha, filename, stream, upload_path):
+            writes.append(sha)
+            return {"code": 0, "path": "copied/%s" % filename, "size": len(stream)}
+
+        monkeypatch.setattr(
+            storage_mod, "read_object", lambda image, replica: b"payload"
+        )
+        monkeypatch.setattr(storage_mod, "save_object", save)
+        monkeypatch.setattr(
+            storage_mod,
+            "delete_object",
+            lambda image, replica: (_ for _ in ()).throw(
+                AssertionError("delete_object must not be called")
+            ),
+        )
+        first = storage_mod.migrate_backend(source, target)
+        second = storage_mod.migrate_backend(source, target)
+
+    assert first["copied"] == 1
+    assert second == {
+        "moved": 0,
+        "copied": 0,
+        "deleted": 0,
+        "skipped": 1,
+        "failed": 0,
+        "errors": [],
+    }
+    assert writes == ["sha-repeat"]
+    with app.app_context():
+        assert ImageBackend.select().count() == 2
+
+
+def test_scheduled_migration_claims_a_job_once(app, monkeypatch):
+    with app.app_context():
+        source = _backend("src")
+        target = _backend("dst")
+        image = _image("sha-queued")
+        ImageBackend.create(
+            image=image,
+            backend=source,
+            object_key="a/sha-queued.png",
+            state="ok",
+            is_primary=True,
+        )
+        monkeypatch.setattr(
+            storage_mod, "read_object", lambda image, replica: b"payload"
+        )
+        monkeypatch.setattr(
+            storage_mod,
+            "save_object",
+            lambda backend, sha, filename, stream, upload_path: {
+                "code": 0,
+                "path": "copied/%s" % filename,
+                "size": len(stream),
+            },
+        )
+        job = storage_mod.queue_migration(source, target)
+        assert job.status == "pending"
+        assert storage_mod.queue_migration(source, target).id == job.id
+        first = scheduler.run_backend_migrate(app)
+        second = scheduler.run_backend_migrate(app)
+
+    assert first == {"done": 1, "failed": 0, "skipped": 0}
+    assert second == {"done": 0, "failed": 0, "skipped": 0}
+    with app.app_context():
+        saved = MigrationJob.get_by_id(job.id)
+        assert saved.status == "done"
+        assert saved.copied == 1
+
+
+def test_migrate_rejects_same_source_and_target(app):
+    with app.app_context():
+        backend = _backend("same")
+        with pytest.raises(ApiError):
+            storage_mod.migrate_backend(backend, backend)
+
+
+def test_delete_failure_keeps_source_row_for_retry(app, monkeypatch):
+    with app.app_context():
+        source = _backend("src")
+        target = _backend("dst")
+        image = _image("sha-delete-fail")
+        ImageBackend.create(
+            image=image,
+            backend=source,
+            object_key="a/sha-delete-fail.png",
+            state="ok",
+            is_primary=True,
+        )
+        monkeypatch.setattr(
+            storage_mod, "read_object", lambda image, replica: b"payload"
+        )
+        monkeypatch.setattr(
+            storage_mod,
+            "save_object",
+            lambda backend, sha, filename, stream, upload_path: {
+                "code": 0,
+                "path": "copied/%s" % filename,
+                "size": len(stream),
+            },
+        )
+        monkeypatch.setattr(storage_mod, "delete_object", lambda image, replica: False)
+        result = storage_mod.migrate_backend(source, target, delete_source=True)
+
+    assert result["moved"] == 0
+    assert result["failed"] == 1
+    with app.app_context():
+        row = ImageBackend.get()
+        assert row.backend_id == source.id

@@ -1,5 +1,5 @@
 <script setup>
-import { computed, onMounted, reactive, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
 
 import { api, errorMessage } from '@/api/client'
 import { hookText, nodeText } from '@/components/hook/text'
@@ -18,6 +18,8 @@ const migrateRow = ref(null)
 const migrateTarget = ref(null)
 //: 默认只复制、保留源站；用户明确勾选后才删除源对象。
 const migrateDeleteSource = ref(false)
+const migrationJob = ref(null)
+let migrationTimer = null
 
 const dialog = ref(false)
 const form = reactive({
@@ -209,6 +211,53 @@ function openMigrate(row) {
   migrateDialog.value = true
 }
 
+function stopPolling() {
+  if (migrationTimer !== null) {
+    clearTimeout(migrationTimer)
+    migrationTimer = null
+  }
+}
+
+function finishMigration(status, job) {
+  migrationJob.value = null
+  migrating.value = 0
+  load()
+  if (status === 'done') {
+    ElMessage.success(
+      t('backends.migrateSuccess', {
+        copied: job?.copied ?? 0,
+        moved: job?.moved ?? 0,
+        deleted: job?.deleted ?? 0,
+        skipped: job?.skipped ?? 0,
+        failed: job?.failed ?? 0,
+      })
+    )
+  } else {
+    ElMessage.error(
+      t('backends.migrateFailedDetail', {
+        error: job?.error || t('backends.migrateFailed'),
+      })
+    )
+  }
+}
+
+async function pollMigration() {
+  migrationTimer = null
+  if (!migrationJob.value) return
+  try {
+    const job = await api.get(`/backends/migrations/${migrationJob.value}`)
+    if (job?.status === 'pending' || job?.status === 'running') {
+      migrationTimer = setTimeout(pollMigration, 2000)
+      return
+    }
+    finishMigration(job?.status, job)
+  } catch (error) {
+    migrationJob.value = null
+    migrating.value = 0
+    ElMessage.error(errorMessage(error, t('backends.migrateFailed')))
+  }
+}
+
 async function confirmMigrate() {
   if (!migrateTarget.value) {
     ElMessage.warning(t('backends.migrateTargetPlaceholder'))
@@ -222,24 +271,19 @@ async function confirmMigrate() {
         delete_source: migrateDeleteSource.value,
       },
     })
+    if (!result?.id) throw new Error('missing migration id')
+    migrationJob.value = result.id
     migrateDialog.value = false
-    ElMessage.success(
-      t('backends.migrateSuccess', {
-        copied: result?.copied ?? 0,
-        moved: result?.moved ?? 0,
-        deleted: result?.deleted ?? 0,
-        failed: result?.failed ?? 0,
-      })
-    )
-    await load()
+    ElMessage.info(t('backends.migrateSubmitted'))
+    migrationTimer = setTimeout(pollMigration, 1500)
   } catch (error) {
-    ElMessage.error(errorMessage(error, t('backends.migrateFailed')))
-  } finally {
     migrating.value = 0
+    ElMessage.error(errorMessage(error, t('backends.migrateFailed')))
   }
 }
 
 onMounted(load)
+onBeforeUnmount(stopPolling)
 </script>
 
 <template>

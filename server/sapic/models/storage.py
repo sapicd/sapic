@@ -38,6 +38,13 @@ STATE_OK = "ok"
 STATE_FAILED = "failed"
 STATE_DELETING = "deleting"
 
+#: Lifecycle of a queued backend-to-backend replica migration.
+MIGRATION_PENDING = "pending"
+MIGRATION_RUNNING = "running"
+MIGRATION_DONE = "done"
+MIGRATION_FAILED = "failed"
+MIGRATION_STATES = (MIGRATION_PENDING, MIGRATION_RUNNING, MIGRATION_DONE, MIGRATION_FAILED)
+
 
 class StorageBackend(BaseModel):
     id = AutoField()
@@ -110,3 +117,36 @@ class ImageBackend(BaseModel):
             (("image", "backend"), True),
             (("backend", "state"), False),
         )
+
+
+class MigrationJob(BaseModel):
+    """Queued replica migration, executed by the background scheduler.
+
+    Keeping the queue in the database lets any worker submit a job while only
+    the elected scheduler runs it; the counters are the authoritative progress
+    report for the admin page.
+    """
+
+    id = AutoField()
+    source = ForeignKeyField(
+        StorageBackend, backref="outgoing_migrations", column_name="source_id"
+    )
+    target = ForeignKeyField(
+        StorageBackend, backref="incoming_migrations", column_name="target_id"
+    )
+    delete_source = BooleanField(default=False)
+    status = CharField(max_length=16, default=MIGRATION_PENDING)
+    copied = IntegerField(default=0)
+    moved = IntegerField(default=0)
+    deleted = IntegerField(default=0)
+    skipped = IntegerField(default=0)
+    failed = IntegerField(default=0)
+    errors = JSONTextField(null=True)
+    error = CharField(max_length=255, null=True)
+    created_at = IntegerField(default=now)
+    started_at = IntegerField(null=True)
+    finished_at = IntegerField(null=True)
+
+    class Meta:
+        table_name = "migration_jobs"
+        indexes = ((("status", "created_at"), False),)

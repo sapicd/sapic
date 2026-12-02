@@ -1350,6 +1350,23 @@ def purge_expired(limit: int = SWEEP_BATCH) -> int:
     return removed
 
 
+def purge_user_images(user_id: int, limit: int = 100) -> int:
+    """Hard delete up to ``limit`` live images owned by ``user_id``.
+
+    Bounded on purpose: this runs inside a scheduler job, so a demo account
+    with a huge history is drained over several ticks instead of blocking the
+    leader for one long pass.
+    """
+    rows = list(
+        Image.select()
+        .where((Image.owner == user_id) & (Image.status != STATUS_DELETED))
+        .limit(limit)
+    )
+    for image in rows:
+        purge_image(image)
+    return len(rows)
+
+
 def sweep_expired(interval: int = SWEEP_INTERVAL, limit: int = SWEEP_BATCH) -> int:
     """Opportunistic cleanup so expiry works without a cron job.
 

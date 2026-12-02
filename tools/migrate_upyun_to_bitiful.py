@@ -4,6 +4,10 @@
 将又拍云存储桶中的**所有**对象（不限于图片）迁移到缤纷云 S4 存储桶，
 保持目录结构不变。支持断点续传、并行迁移、dry-run 预览。
 
+注意：旧版本用 ``upyun.get(key)`` 下载，SDK 返回 ``resp.text``（字符串），
+会破坏二进制文件内容。已用旧版本迁移过的桶必须加 ``--no-skip-existing``
+重跑覆盖，否则损坏的对象会被跳过。
+
 Usage::
 
     # 1) 预览：列出所有文件，不做实际迁移
@@ -55,6 +59,7 @@ import os
 import sys
 import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
+from io import BytesIO
 from pathlib import Path
 from threading import Lock
 
@@ -371,14 +376,23 @@ def _migrate_one(
         return key, "skip"
 
     #: 下载（带重试）
+    #: 又拍云 SDK 的 get(key) 不带 value 时返回 resp.text（字符串），会把
+    #: 二进制图片解码破坏。必须传一个 BytesIO 让 SDK 直接写入原始字节。
     data: bytes | None = None
     last_error = ""
     for attempt in range(1, retries + 1):
         try:
-            data = upyun.get(key)
+            buffer = BytesIO()
+            upyun.get(key, value=buffer)
+            data = buffer.getvalue()
+            if size and len(data) != size:
+                raise IOError(
+                    "size mismatch: expected %d, got %d" % (size, len(data))
+                )
             break
         except Exception as exc:
             last_error = str(exc)
+            data = None
             if attempt < retries:
                 time.sleep(min(attempt * 2, 10))
 
@@ -569,6 +583,9 @@ def main(argv: list[str] | None = None):
 
     # 3) 执行迁移
     print("\n[3/3] 开始迁移 ...")
+    if args.skip_existing:
+        print("  注意：默认跳过已存在对象；若之前用旧脚本迁移过（二进制已损坏），")
+        print("        请加 --no-skip-existing 重跑覆盖。")
     counts = migrate(
         upyun=upyun,
         s4_client=s4_client,

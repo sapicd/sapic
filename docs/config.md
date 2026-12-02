@@ -52,7 +52,7 @@ cd server && ../.venv/bin/python -c "import json; from sapic.basis.conf import l
 | 外链与访问控制 | `link_mode`（`raw` 统一出口 / `direct` 存储直链）、`raw_rate_limit`（次 / 分钟，0 关闭）、`ip_access_mode`（全站 `off` / `allow` / `deny`）、`ip_access_list`（IP / CIDR）、`ua_control_enabled`、`ua_allow_empty`、`ua_block_keywords`、`hotlink_allow_empty`（Referer 允许空来源） |
 | 注册与账号 | `allow_register`、`register_review`、`password_login`、`forbidden_username`、`default_album_visibility` |
 | 审核 | `review_auto_purge`（默认关；开则 moderator 判 `block` 立即删除，不进审核队列，误判不可挽回） |
-| 演示账号 | `demo_rotate_enabled`、`demo_rotate_username`、`demo_rotate_password`、`demo_rotate_interval`（秒，60～86400） |
+| 演示账号 | `demo_rotate_enabled`、`demo_rotate_username`、`demo_rotate_password`、`demo_rotate_interval`（秒，默认 86400）、`demo_purge_enabled`、`demo_purge_interval`（秒，默认 2592000） |
 | 广场 | `plaza_enabled`（默认关） |
 | 邮件 | `smtp`（`{host, port, user, password, from, tls}`，`tls` 表示 STARTTLS；端口 465/994 自动走隐式 SSL，不要勾 `tls`）。启用并配好 `mail` 类钩子（如 `sendcloud`）时优先走钩子，SMTP 只作兜底 |
 | 钩子 | `hooks_state`、`hooks_config`、`hooks_imported`（由钩子接口写入，不走键白名单） |
@@ -76,9 +76,12 @@ cd server && ../.venv/bin/python -c "import json; from sapic.basis.conf import l
   `Content-Disposition: attachment` + `application/octet-stream`，不会在站点源下渲染。
 - `password_login` 关掉后本地登录与注册接口直接 403，只剩统一登录入口。
 - 演示账号轮换只在开关打开、用户名和密码都填了时生效：调度器按 `demo_rotate_interval`
-  把该本地账号的密码重置回配置值（登录名统一转小写），同时吊销它的会话与 PAT。
+  把该本地账号的密码重置回配置值（登录名统一转小写，默认每天），同时吊销它的会话与 PAT。
   账号不存在、或目标恰好是管理员时跳过——后者是为了避免把后台锁死。它不会创建账号；
   密码读取只回掩码，把掩码原样回传表示不改。
+- 图片清理是另一个独立任务，复用同一个用户名：`demo_purge_enabled` 打开后按
+  `demo_purge_interval`（默认 30 天）硬删除该账号最多 100 张图片及全部存储副本，
+  下次执行继续清理剩余的。改密与清图互不触发，可以各自设定频率。
 - `site_announcement`（全站公告）只解析三种排版：`**加粗**`、`[文字](https://链接)`、
   空行分段（单换行也换行）。链接只认 `http(s)://` 与 `mailto:`，其余写法按原文显示；
   它是纯文本语法，**不执行任何 HTML 标签**（前端用节点构造渲染，没有 `v-html`）。

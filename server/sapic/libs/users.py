@@ -157,7 +157,7 @@ def rotate_demo_password(username: str, password: str) -> dict:
     Every skip is normal: the switch may be off, the account may be gone, the
     password may already match, or the target may be an administrator (rotating
     that one from a setting could lock the operator out). Only the password,
-    sessions and API tokens are touched; images and albums stay.
+    sessions and API tokens are touched; images are handled by a separate job.
     """
     name = normalize_username(username or "")
     if not name or not password:

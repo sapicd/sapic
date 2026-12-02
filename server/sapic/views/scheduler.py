@@ -7,7 +7,7 @@ manual trigger for one job.
 The admin page shows the schedule of the **worker that served the request**, so
 a follower answers with ``role: standby`` and no ``next_run_at``; the leader's
 snapshot is the authoritative one. Running a job works from any worker because
-both jobs are idempotent and self-contained.
+these jobs are idempotent and self-contained.
 """
 
 from __future__ import annotations

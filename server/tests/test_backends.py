@@ -5,6 +5,7 @@ import io
 
 import pytest
 
+from sapic.libs import scheduler
 from sapic.models import ImageBackend, StorageBackend, User
 
 
@@ -290,8 +291,15 @@ def test_backend_migrate_endpoint_copies_and_keeps_source_by_default(
         json={"target": target_id},
         headers={"X-CSRF-Token": admin},
     )
-    assert response.status_code == 200, response.get_json()
-    assert response.get_json()["data"]["copied"] == 1
+    assert response.status_code == 202, response.get_json()
+    job_id = response.get_json()["data"]["id"]
+    assert response.get_json()["data"]["status"] == "pending"
+    #: 提交只入队；对象读写由后台任务完成，状态接口可轮询。
+    scheduler.run_backend_migrate(app)
+    status = client.get("/api/v2/backends/migrations/%d" % job_id)
+    assert status.status_code == 200, status.get_json()
+    assert status.get_json()["data"]["status"] == "done"
+    assert status.get_json()["data"]["copied"] == 1
 
     with app.app_context():
         assert ImageBackend.select().count() == 2
@@ -311,8 +319,13 @@ def test_backend_migrate_endpoint_deletes_source_when_confirmed(
         json={"target": target_id, "delete_source": True},
         headers={"X-CSRF-Token": admin},
     )
-    assert response.status_code == 200, response.get_json()
-    assert response.get_json()["data"]["moved"] == 1
+    assert response.status_code == 202, response.get_json()
+    job_id = response.get_json()["data"]["id"]
+    scheduler.run_backend_migrate(app)
+    status = client.get("/api/v2/backends/migrations/%d" % job_id)
+    assert status.status_code == 200, status.get_json()
+    assert status.get_json()["data"]["status"] == "done"
+    assert status.get_json()["data"]["moved"] == 1
 
     with app.app_context():
         replica = ImageBackend.get()

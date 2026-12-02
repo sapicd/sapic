@@ -29,11 +29,20 @@ from apscheduler.schedulers.background import BackgroundScheduler
 from flask import Flask, current_app
 
 from ..basis.vars import DATA_DIR
+from ..models import MigrationJob, User
 from ..models.base import now
-from .images import purge_expired
+from ..models.storage import (
+    MIGRATION_DONE,
+    MIGRATION_FAILED,
+    MIGRATION_PENDING,
+    MIGRATION_RUNNING,
+)
+from .cache import invalidate_all_raw
+from .images import purge_expired, purge_user_images
 from .review import moderator_names, review_pending
 from .settings import get_setting
-from .users import rotate_demo_password
+from .storage import migrate_backend
+from .users import normalize_username, rotate_demo_password
 
 try:  # pragma: no cover - POSIX everywhere sapic is deployed
     import fcntl
@@ -50,13 +59,24 @@ STATUS_FILE = Path(DATA_DIR) / "scheduler-status.json"
 FIRST_PURGE_DELAY = 10
 FIRST_REVIEW_DELAY = 30
 FIRST_DEMO_ROTATE_DELAY = 60
+FIRST_DEMO_PURGE_DELAY = 90
 
-#: 演示账号改密只在这个周期上"看一眼"：真正的时间间隔从站点设置读，
+#: 两个 demo 任务都只在这个周期上"看一眼"：真正的时间间隔从站点设置读，
 #: 这样后台改完不用重启调度器（多 worker 只有 leader 在跑）。
 DEMO_ROTATE_TICK = 60
+DEMO_PURGE_TICK = 60
+#: 迁移任务本身可能很长，每个 tick 只领一个，避免调度线程被占满。
+BACKEND_MIGRATE_TICK = 15
+FIRST_MIGRATE_DELAY = 5
 
 #: Job ids in display order; the admin page labels them by id.
-JOB_IDS = ("purge_expired", "review_pending", "demo_rotate")
+JOB_IDS = (
+    "purge_expired",
+    "review_pending",
+    "demo_rotate",
+    "demo_purge_images",
+    "backend_migrate",
+)
 
 _handle = None
 _lock_guard = Lock()
@@ -64,8 +84,9 @@ _scheduler: BackgroundScheduler | None = None
 #: Last result per job, process-local (the leader is the only one scheduling).
 _last_runs: dict[str, dict] = {}
 _last_guard = Lock()
-#: When the demo password was last checked on this process; 0 means "on boot".
+#: When each demo job was last checked on this process; 0 means "on boot".
 _demo_last_run = 0
+_demo_purge_last_run = 0
 
 
 def lock_path() -> Path:
@@ -241,7 +262,7 @@ def run_demo_rotate(app: Flask, force: bool = False) -> dict:
             if not get_setting("demo_rotate_enabled"):
                 return {"rotated": False, "reason": "disabled"}
             interval = max(
-                int(get_setting("demo_rotate_interval") or 3600), DEMO_ROTATE_TICK
+                int(get_setting("demo_rotate_interval") or 86400), DEMO_ROTATE_TICK
             )
             if not force and now() - _demo_last_run < interval:
                 return {"rotated": False, "reason": "not due"}
@@ -258,11 +279,123 @@ def run_demo_rotate(app: Flask, force: bool = False) -> dict:
         return result
 
 
+def run_demo_purge(app: Flask, force: bool = False) -> dict:
+    """Hard-delete a batch of the demo account's images on its own schedule.
+
+    It shares the demo username with password rotation but has an independent
+    switch and interval: rotating a password every day must not wipe the demo
+    gallery every day. Each run removes up to 100 images; later runs drain the
+    rest.
+    """
+    global _demo_purge_last_run
+    with app.app_context():
+        try:
+            if not get_setting("demo_purge_enabled"):
+                return {"purged": 0, "reason": "disabled"}
+            interval = max(
+                int(get_setting("demo_purge_interval") or 2592000),
+                DEMO_PURGE_TICK,
+            )
+            if not force and now() - _demo_purge_last_run < interval:
+                return {"purged": 0, "reason": "not due"}
+            name = normalize_username(get_setting("demo_rotate_username") or "")
+            if not name:
+                return {"purged": 0, "reason": "not configured"}
+            user = User.get_or_none(User.username == name)
+            if user is None:
+                return {"purged": 0, "reason": "user not found"}
+            if user.is_admin:
+                return {"purged": 0, "reason": "admin account"}
+            _demo_purge_last_run = now()
+            purged = purge_user_images(user.id)
+        except Exception:
+            logger.exception("scheduled demo image purge failed")
+            _record("demo_purge_images", False, None)
+            return {"purged": 0, "reason": "error"}
+        result = {"purged": purged, "reason": "purged"}
+        _record("demo_purge_images", True, result)
+        return result
+
+
+def _invalidate_after_migration() -> None:
+    """A completed migration may have changed which replica serves a URL."""
+    try:
+        invalidate_all_raw()
+    except Exception:
+        logger.exception("cannot invalidate raw cache after migration")
+
+
+def run_backend_migrate(app: Flask, limit: int = 1) -> dict:
+    """Drain queued replica migrations, claiming each job atomically.
+
+    The queue lives in the database so any worker can submit a job while only
+    the elected scheduler executes it. A claim is a conditional status update,
+    so a manual "run now" racing with a tick can never run the same job twice.
+    """
+    summary = {"done": 0, "failed": 0, "skipped": 0}
+    with app.app_context():
+        try:
+            query = (
+                MigrationJob.select()
+                .where(MigrationJob.status == MIGRATION_PENDING)
+                .order_by(MigrationJob.created_at, MigrationJob.id)
+            )
+            if limit is not None:
+                query = query.limit(limit)
+            for job in query:
+                claimed = (
+                    MigrationJob.update(
+                        status=MIGRATION_RUNNING, started_at=now()
+                    )
+                    .where(
+                        (MigrationJob.id == job.id)
+                        & (MigrationJob.status == MIGRATION_PENDING)
+                    )
+                    .execute()
+                )
+                if not claimed:
+                    continue
+                try:
+                    result = migrate_backend(
+                        job.source, job.target, delete_source=job.delete_source
+                    )
+                except Exception as exc:
+                    logger.warning(
+                        "backend migration %d failed: %s", job.id, exc, exc_info=True
+                    )
+                    job.status = MIGRATION_FAILED
+                    job.error = str(exc)[:255]
+                    job.finished_at = now()
+                    job.save()
+                    summary["failed"] += 1
+                    _invalidate_after_migration()
+                    continue
+                job.status = MIGRATION_DONE
+                job.copied = result["copied"]
+                job.moved = result["moved"]
+                job.deleted = result["deleted"]
+                job.skipped = result["skipped"]
+                job.failed = result["failed"]
+                job.errors = result["errors"]
+                job.finished_at = now()
+                job.save()
+                summary["done"] += 1
+                summary["skipped"] += result["skipped"]
+                _invalidate_after_migration()
+        except Exception:
+            logger.exception("scheduled backend migration drain failed")
+            _invalidate_after_migration()
+            _record("backend_migrate", False, None)
+            return summary
+        _record("backend_migrate", True, summary)
+        return summary
+
+
 def run_job(app: Flask, job_id: str, limit: int | None = None) -> dict:
     """Run one job synchronously (the admin page's "run now" button).
 
     Deliberately not routed through the scheduler: a request may land on a
-    standby worker, and both jobs are idempotent, so calling them directly is
+    standby worker, and these jobs are idempotent, so calling them directly is
     simpler than waking the leader. Batching stays small (``limit``) so the
     HTTP response does not outlive the gunicorn timeout.
     """
@@ -273,6 +406,10 @@ def run_job(app: Flask, job_id: str, limit: int | None = None) -> dict:
     if job_id == "demo_rotate":
         #: 手动执行不看间隔，管理员点一次就应该真的检查一遍。
         return {"job": job_id, "demo": run_demo_rotate(app, force=True)}
+    if job_id == "demo_purge_images":
+        return {"job": job_id, "purge": run_demo_purge(app, force=True)}
+    if job_id == "backend_migrate":
+        return {"job": job_id, **run_backend_migrate(app)}
     raise KeyError(job_id)
 
 
@@ -280,11 +417,14 @@ def status(app: Flask) -> dict:
     """Snapshot for the admin page: role of this worker, schedule and last run."""
     enabled = bool(app.config.get("SCHEDULER"))
     intervals = {job_id: interval for job_id, _f, interval, _d in job_specs(app)}
-    #: demo 任务按分钟 tick，展示给管理员的是真正的轮换间隔（来自站点设置）。
-    intervals["demo_rotate"] = max(
-        int(get_setting("demo_rotate_interval") or intervals["demo_rotate"]),
-        intervals["demo_rotate"],
-    )
+    #: demo 任务按分钟 tick，展示给管理员的是各自真正的间隔（来自站点设置）。
+    for job_id, key in (
+        ("demo_rotate", "demo_rotate_interval"),
+        ("demo_purge_images", "demo_purge_interval"),
+    ):
+        intervals[job_id] = max(
+            int(get_setting(key) or intervals[job_id]), intervals[job_id]
+        )
     leader_pid = None
     if _scheduler is not None:
         role = "leader"
@@ -302,7 +442,10 @@ def status(app: Flask) -> dict:
     for job_id in JOB_IDS:
         job = _scheduler.get_job(job_id) if _scheduler is not None else None
         #: demo 的 trigger 只是检查周期，展示的间隔由设置决定。
-        use_trigger = job is not None and job_id != "demo_rotate"
+        use_trigger = job is not None and job_id not in (
+            "demo_rotate",
+            "demo_purge_images",
+        )
         last_run = _last_runs.get(job_id)
         if last_run is None and shared is not None and shared.get("pid") == leader_pid:
             last_run = (shared.get("runs") or {}).get(job_id)
@@ -356,6 +499,18 @@ def job_specs(app: Flask) -> tuple[tuple[str, object, int, int], ...]:
             DEMO_ROTATE_TICK,
             FIRST_DEMO_ROTATE_DELAY,
         ),
+        (
+            "demo_purge_images",
+            run_demo_purge,
+            DEMO_PURGE_TICK,
+            FIRST_DEMO_PURGE_DELAY,
+        ),
+        (
+            "backend_migrate",
+            run_backend_migrate,
+            BACKEND_MIGRATE_TICK,
+            FIRST_MIGRATE_DELAY,
+        ),
     )
 
 
@@ -399,10 +554,11 @@ def init_app(app: Flask) -> BackgroundScheduler | None:
     _scheduler = scheduler
     atexit.register(stop)
     logger.info(
-        "scheduler started: purge every %ss, review every %ss, demo rotate every %ss",
+        "scheduler started: purge %ss, review %ss, demo rotate %ss, demo purge %ss",
         app.config.get("SCHEDULER_PURGE_INTERVAL"),
         app.config.get("SCHEDULER_REVIEW_INTERVAL"),
         DEMO_ROTATE_TICK,
+        DEMO_PURGE_TICK,
     )
     return scheduler
 

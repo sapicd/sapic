@@ -98,8 +98,12 @@ DEFAULTS = {
     "demo_rotate_enabled": False,
     "demo_rotate_username": "",
     "demo_rotate_password": "",
-    #: 轮换间隔（秒）：调度器每分钟检查一次，到点才真正改密。
-    "demo_rotate_interval": 3600,
+    #: 改密与清图是两个独立任务：默认每天改密、每月清图，互不牵连。
+    #: 两者都按分钟 tick、到点才执行，后台改间隔不用重启调度器。
+    "demo_rotate_interval": 86400,
+    #: 清图默认关闭；打开后每次清理一批（最多 100 张），下次继续。
+    "demo_purge_enabled": False,
+    "demo_purge_interval": 2592000,
     "smtp": {},
     #: 钩子：启用状态（{name: bool}）、配置（{name: {key: value}}）与第三方
     #: 钩子模块名（[module]），由 /api/v2/hooks 系列接口写入，不走键白名单。

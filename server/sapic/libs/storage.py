@@ -21,11 +21,14 @@ import requests
 from flask import Flask, current_app
 from peewee import IntegrityError
 
+from ..basis.db import db
 from ..basis.errors import ApiError, ErrorCode
-from ..models import Image, ImageBackend, StorageBackend, UserBackend
+from ..models import Image, ImageBackend, MigrationJob, StorageBackend, UserBackend
 from ..models.base import now
 from ..models.image import STATUS_ENABLED, is_expired
 from ..models.storage import (
+    MIGRATION_PENDING,
+    MIGRATION_RUNNING,
     SCOPE_SYSTEM,
     SCOPE_USER,
     STATE_FAILED,
@@ -1021,9 +1024,15 @@ def migrate_backend(
     ``delete_source=True`` the source is cleaned up: redundant replicas are
     dropped without a copy, and sole replicas are rewritten to ``target`` before
     the source object is deleted, so no image ever loses its last copy.
+
+    Re-running is safe: an image that already has an ``ok`` target replica is
+    skipped, and every row change happens inside a transaction. Failed images
+    stay on the source and are picked up by the next run.
     """
+    if source.id == target.id:
+        raise ApiError("source and target must differ", ErrorCode.PARAM_ERROR)
     target_dict = _as_dict(target)
-    moved = copied = deleted = failed = 0
+    moved = copied = deleted = failed = skipped = 0
     errors: list[str] = []
     rows = (
         ImageBackend.select(ImageBackend, StorageBackend)
@@ -1032,12 +1041,25 @@ def migrate_backend(
     )
     for replica in rows:
         image = replica.image
+        #: 后台任务会重复触发：目标已有健康副本时直接跳过，不重传对象。
+        if not delete_source and ImageBackend.get_or_none(
+            (ImageBackend.image == image)
+            & (ImageBackend.backend == target)
+            & (ImageBackend.state == STATE_OK)
+        ):
+            skipped += 1
+            continue
         #: 删除模式下，已有其它健康副本的图无需再复制，直接删源即可。
         if delete_source:
             others = [row for row in replicas_for(image) if row.id != replica.id]
             if others:
-                delete_object(image, replica)
-                replica.delete_instance()
+                #: 删不掉就保留源行，下次任务还能重试，避免出现无人认领的源对象。
+                if not delete_object(image, replica):
+                    failed += 1
+                    errors.append("%s: cannot delete source object" % image.sha)
+                    continue
+                with db.atomic():
+                    replica.delete_instance()
                 deleted += 1
                 continue
         data = read_object(image, replica)
@@ -1063,10 +1085,6 @@ def migrate_backend(
                 )
             )
             continue
-        #: 目标端若残留同图副本行，先清掉，避免撞 (image, backend) 唯一索引。
-        ImageBackend.delete().where(
-            (ImageBackend.image == image) & (ImageBackend.backend == target)
-        ).execute()
         fields = {
             "object_key": result.get("path") or "",
             "url": result.get("src"),
@@ -1076,21 +1094,71 @@ def migrate_backend(
             "checked_at": now(),
         }
         if delete_source:
-            delete_object(image, replica)
-            for field, value in fields.items():
-                setattr(replica, field, value)
-            replica.backend = target
-            replica.is_primary = True
-            replica.save()
+            if not delete_object(image, replica):
+                failed += 1
+                errors.append("%s: cannot delete source object" % image.sha)
+                continue
+            with db.atomic():
+                for field, value in fields.items():
+                    setattr(replica, field, value)
+                replica.backend = target
+                replica.is_primary = True
+                replica.save()
             moved += 1
         else:
-            #: 复制模式：源副本原样保留，只在目标新建一条副本。
-            ImageBackend.create(image=image, backend=target, **fields)
+            #: 复制模式：源副本原样保留，只在目标新建一条副本。非 ok 的残留行
+            #: 先清掉，避免撞 (image, backend) 唯一索引。
+            with db.atomic():
+                ImageBackend.delete().where(
+                    (ImageBackend.image == image) & (ImageBackend.backend == target)
+                ).execute()
+                ImageBackend.create(image=image, backend=target, **fields)
             copied += 1
     return {
         "moved": moved,
         "copied": copied,
         "deleted": deleted,
+        "skipped": skipped,
         "failed": failed,
         "errors": errors,
+    }
+
+
+def queue_migration(
+    source: StorageBackend, target: StorageBackend, delete_source: bool = False
+) -> MigrationJob:
+    """Queue a migration, reusing an already active job for the same pair."""
+    if source.id == target.id:
+        raise ApiError("source and target must differ", ErrorCode.PARAM_ERROR)
+    active = MigrationJob.get_or_none(
+        (MigrationJob.source == source)
+        & (MigrationJob.target == target)
+        & (MigrationJob.delete_source == delete_source)
+        & (MigrationJob.status.in_([MIGRATION_PENDING, MIGRATION_RUNNING]))
+    )
+    if active is not None:
+        return active
+    return MigrationJob.create(
+        source=source, target=target, delete_source=delete_source
+    )
+
+
+def migration_payload(job: MigrationJob) -> dict:
+    """Serializable progress snapshot for the admin API."""
+    return {
+        "id": job.id,
+        "source": job.source.name,
+        "target": job.target.name,
+        "delete_source": job.delete_source,
+        "status": job.status,
+        "copied": job.copied,
+        "moved": job.moved,
+        "deleted": job.deleted,
+        "skipped": job.skipped,
+        "failed": job.failed,
+        "errors": job.errors or [],
+        "error": job.error,
+        "created_at": job.created_at,
+        "started_at": job.started_at,
+        "finished_at": job.finished_at,
     }

@@ -24,7 +24,15 @@ from peewee import (
 from playhouse.migrate import SchemaMigrator, migrate
 
 from ..basis.db import db
-from ..models import ALL_MODELS, Album, Image, Setting, StorageBackend, User
+from ..models import (
+    ALL_MODELS,
+    Album,
+    Image,
+    MigrationJob,
+    Setting,
+    StorageBackend,
+    User,
+)
 from ..models.base import BaseModel, JSONTextField, now
 from ..models.storage import SCOPE_SYSTEM, VISIBILITY_PUBLIC
 
@@ -423,6 +431,16 @@ def _v019_rename_passport_hook_to_oidc() -> None:
         row.save(only=[Setting.value, Setting.updated_at])
 
 
+def _v020_backend_migration_jobs() -> None:
+    """Create the durable queue for background replica migrations."""
+    db.create_tables([MigrationJob], safe=True)
+
+
+def _v021_demo_purge_split() -> None:
+    """Drop the old per-rotation purge flag; image cleanup is now its own job."""
+    Setting.delete().where(Setting.key == "demo_rotate_purge_images").execute()
+
+
 MIGRATIONS = [
     (1, "initial", _v001_initial),
     (2, "album_ownership", _v002_album_ownership),
@@ -443,6 +461,8 @@ MIGRATIONS = [
     (17, "user_password_set", _v017_user_password_set),
     (18, "lowercase_usernames", _v018_lowercase_usernames),
     (19, "rename_passport_hook_to_oidc", _v019_rename_passport_hook_to_oidc),
+    (20, "backend_migration_jobs", _v020_backend_migration_jobs),
+    (21, "demo_purge_split", _v021_demo_purge_split),
 ]
 
 

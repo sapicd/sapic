@@ -32,8 +32,9 @@ from ..libs.storage import (
     list_backend_rows,
     list_backends,
     list_user_backend_rows,
-    migrate_backend,
+    migration_payload,
     primary_backend_id,
+    queue_migration,
     private_readable,
     update_backend,
     update_user_backend,
@@ -42,7 +43,7 @@ from ..libs.storage import (
     user_backend_payload,
     user_backends_allowed,
 )
-from ..models import StorageBackend
+from ..models import MigrationJob, StorageBackend
 from ..models.storage import SCOPE_USER, SYSTEM_SCOPES, VISIBILITY_PUBLIC
 from ..utils.web import ok
 
@@ -194,18 +195,27 @@ def migrate_backend_view(backend_id: int):
     if row is None:
         raise ApiError("backend not found", ErrorCode.NOT_FOUND, 404)
     data = _json_body()
-    target_id = data.get("target")
     target = StorageBackend.get_or_none(
-        (StorageBackend.id == target_id) & StorageBackend.scope.in_(SYSTEM_SCOPES)
+        (StorageBackend.id == data.get("target"))
+        & StorageBackend.scope.in_(SYSTEM_SCOPES)
+        & (StorageBackend.enabled == True)  # noqa: E712
     )
     if target is None or target.id == row.id:
         raise ApiError("invalid target backend", ErrorCode.PARAM_ERROR)
-    #: 默认只复制、保留源站；调用方显式确认后才删除源对象。
-    result = migrate_backend(
+    #: 只入队，实际读写对象由调度器完成；重复提交复用未完成任务。
+    job = queue_migration(
         row, target, delete_source=as_bool(data.get("delete_source"))
     )
-    invalidate_all_raw()
-    return ok(result)
+    return ok(migration_payload(job), status=202)
+
+
+@bp.get("/backends/migrations/<int:job_id>")
+@admin_required
+def migration_status(job_id: int):
+    job = MigrationJob.get_or_none(MigrationJob.id == job_id)
+    if job is None:
+        raise ApiError("migration not found", ErrorCode.NOT_FOUND, 404)
+    return ok(migration_payload(job))
 
 
 @bp.delete("/backends/<int:backend_id>")

@@ -9,6 +9,7 @@ from sapic.libs import mail
 from sapic.libs.settings import get_setting, set_setting
 from sapic.models import User
 from sapic.utils.common import parse_proxy_url
+from sapic.views.settings import EDITABLE_KEYS
 
 
 def register_and_login(client, username="alice"):
@@ -191,6 +192,29 @@ def test_demo_rotate_password_is_masked(app, client):
     )
     with app.app_context():
         assert get_setting("demo_rotate_password") == "secret123"
+
+
+def test_demo_password_reaches_storage_via_the_admin_form(app, client):
+    """The UI only PUTs EDITABLE_KEYS; the demo password must be one of them."""
+    csrf = register_and_login(client)
+    promote_admin(app)
+    form = {
+        "demo_rotate_enabled": True,
+        "demo_rotate_username": "demo01",
+        "demo_rotate_password": "secret123",
+        "demo_purge_enabled": True,
+        "demo_purge_interval": 2592000,
+    }
+    payload = {key: value for key, value in form.items() if key in EDITABLE_KEYS}
+    assert payload == form
+    response = client.put(
+        "/api/v2/settings", json=payload, headers={"X-CSRF-Token": csrf}
+    )
+    assert response.status_code == 200, response.get_json()
+    with app.app_context():
+        assert get_setting("demo_rotate_password") == "secret123"
+        assert get_setting("demo_purge_enabled") is True
+        assert get_setting("demo_purge_interval") == 2592000
 
 
 def test_demo_rotate_password_must_meet_the_minimum(app, client):

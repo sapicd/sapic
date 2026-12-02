@@ -54,6 +54,8 @@ def test_build_registers_all_jobs(app):
         "purge_expired",
         "review_pending",
         "demo_rotate",
+        "demo_purge_images",
+        "backend_migrate",
     }
     assert built.running is False
 
@@ -138,8 +140,10 @@ def test_status_api_lists_the_jobs(app, client):
         "purge_expired",
         "review_pending",
         "demo_rotate",
+        "demo_purge_images",
+        "backend_migrate",
     ]
-    assert [job["interval"] for job in data["jobs"]] == [600, 300, 3600]
+    assert [job["interval"] for job in data["jobs"]] == [600, 300, 86400, 2592000, 15]
     assert all(job["next_run_at"] is None for job in data["jobs"])
 
 
@@ -303,6 +307,69 @@ def test_demo_rotation_skips_admins_and_missing_users(app, monkeypatch):
 
     configure_demo(app, username="", password="")
     assert scheduler.run_demo_rotate(app, force=True)["reason"] == "not configured"
+
+
+def _demo_with_images(client, username="demo01"):
+    client.post(
+        "/api/v2/auth/register",
+        json={
+            "username": username,
+            "password": "oldsecret",
+            "email": "%s@example.com" % username,
+        },
+    )
+    login = client.post(
+        "/api/v2/auth/login",
+        json={"username": username, "password": "oldsecret"},
+    )
+    csrf = login.get_json()["data"]["csrf"]
+    assert upload(client, csrf).status_code == 201
+
+
+def test_demo_purge_is_a_separate_job(app, client, monkeypatch):
+    monkeypatch.setattr(scheduler, "_demo_purge_last_run", 0)
+    _demo_with_images(client)
+    with app.app_context():
+        assert Image.select().count() == 1
+        set_setting("demo_rotate_username", "demo01")
+
+    assert scheduler.run_demo_purge(app, force=True) == {
+        "purged": 0,
+        "reason": "disabled",
+    }
+    with app.app_context():
+        set_setting("demo_purge_enabled", True)
+    result = scheduler.run_demo_purge(app, force=True)
+
+    assert result == {"purged": 1, "reason": "purged"}
+    with app.app_context():
+        assert Image.select().count() == 0
+
+
+def test_demo_rotation_never_purges_images(app, client, monkeypatch):
+    monkeypatch.setattr(scheduler, "_demo_last_run", 0)
+    _demo_with_images(client)
+    configure_demo(app)
+    with app.app_context():
+        set_setting("demo_purge_enabled", True)
+
+    result = scheduler.run_demo_rotate(app, force=True)
+
+    assert result == {"rotated": True, "reason": "rotated"}
+    with app.app_context():
+        assert Image.select().count() == 1
+
+
+def test_demo_purge_respects_its_own_interval(app, monkeypatch):
+    monkeypatch.setattr(scheduler, "_demo_purge_last_run", 0)
+    with app.app_context():
+        create_user("demo01", "oldsecret")
+        set_setting("demo_purge_enabled", True)
+        set_setting("demo_rotate_username", "demo01")
+        set_setting("demo_purge_interval", 2592000)
+
+    assert scheduler.run_demo_purge(app, force=True)["reason"] == "purged"
+    assert scheduler.run_demo_purge(app)["reason"] == "not due"
 
 
 def test_demo_rotation_waits_for_the_interval(app, monkeypatch):

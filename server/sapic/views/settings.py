@@ -64,8 +64,10 @@ _INT_KEYS = {
     "api_rate_limit": (0, 6000),
     #: /raw 图片请求的独立限额；图片量级远大于 API，默认更宽。
     "raw_rate_limit": (0, 60000),
-    #: 演示账号轮换间隔（秒）：最短一分钟，最长一天。
+    #: 演示账号改密间隔（秒）：最短一分钟，最长一天。
     "demo_rotate_interval": (60, 86400),
+    #: 演示账号清图间隔（秒）：最短一分钟，最长一年（默认按月）。
+    "demo_purge_interval": (60, 31536000),
 }
 
 _BOOL_KEYS = {
@@ -73,6 +75,7 @@ _BOOL_KEYS = {
     "allow_register",
     "allow_user_backends",
     "allow_video",
+    "demo_purge_enabled",
     "demo_rotate_enabled",
     "hotlink_allow_empty",
     "password_login",
@@ -99,7 +102,8 @@ EDITABLE_KEYS = sorted(
     | _BOOL_KEYS
     | set(_FLOAT_KEYS)
     | set(_ENUM_KEYS)
-    | {"ip_access_mode", "ip_access_list", "smtp"}
+    #: 密码不走 _STR_KEYS（掩码回传语义），但后台表单按这份白名单提交，漏掉就永远存不上。
+    | {"ip_access_mode", "ip_access_list", "smtp", "demo_rotate_password"}
 )
 
 
