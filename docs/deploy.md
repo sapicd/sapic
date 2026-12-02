@@ -189,8 +189,9 @@ server {
   （`upload_image_max_size` / `upload_video_max_size`）。multipart 有额外开销，进程级上限要比
   站点上限略大。
 - **防盗链 / 限速 / IP 控制**：默认 `link_mode=raw`，所有图片都经 `/raw/`，三层规则因此全在
-  本站生效——防盗链由用户在「个性化」里为自己的公开图开启（「允许空 Referer」在后台），
-  `/raw` 还有独立的每分钟限速与 IP 访问控制（后台「站点设置」）。nginx 只要原样转发 `Referer`
+  本站生效——防盗链由用户在「个性化」里为自己的公开图开启（「Referer 允许空来源」在后台），
+  IP 访问控制是全站规则（所有页面、API 与 `/raw`），`/raw` 另有独立的每分钟限速；
+  User-Agent 过滤也默认开启。配置都在后台「站点设置 → 安全」。nginx 只要原样转发 `Referer`
   与真实客户端 IP（`set_real_ip_from` + `X-Forwarded-For`，并开 `sapic_proxyfix=1`），
   不要清空 `Referer`。切到 `link_mode=direct`（或图片被直接引用存储直链）时 sapic 不在链路上，
   需要在 CDN/静态服务器侧另外配置：
@@ -203,7 +204,8 @@ server {
   }
   ```
 
-  阿里云 OSS / 腾讯云 COS 在控制台「防盗链」里配同一份白名单，并显式选择是否允许空 Referer。
+  阿里云 OSS / 腾讯云 COS 在控制台「防盗链」里配同一份白名单，并显式选择是否放行空来源 Referer
+  （后台对应「Referer 允许空来源」）。
   多 worker 需要共享 `/raw` 解析缓存时配 `sapic_redis_url`（不配则各 worker 各自缓存 30 秒，
   功能不受影响）。
 
@@ -264,7 +266,8 @@ hostPath 路径与 env 里的密钥/域名；没有 Ingress，Service 是 NodePo
 
 - **唯一必须挂载的路径**是 `/app/server/data`：SQLite 数据库、上传文件（`upload/`）与后台安装的
   第三方钩子包（`hooks/`）都在这里；不挂卷等于每次重建容器丢数据。
-- 容器内 `sapic_proxyfix=true` 必须开启（compose 与 k8s 已配），否则日志与限流拿到的是 127.0.0.1。
+- 容器内 `sapic_proxyfix=true` 必须开启（compose 与 k8s 已配），否则日志、限流与全站 IP 访问控制
+  看到的都是 127.0.0.1；环回地址本身始终放行，不会触发 IP 规则。
 - 健康检查统一用 `GET /api/v2/health`：数据库不通返回 503。
 - 容器内三个进程由 supervisor 管（配置 `docker/supervisord.conf` → `/etc/supervisord.conf`，
   socket `/run/supervisord.sock`）：`docker exec sapic supervisorctl status` 看状态，
@@ -407,8 +410,9 @@ systemctl restart sapic        # incremental migrations run at startup
   「审核队列」页（`/admin/review`）复核，逐张或批量（`POST /api/v2/review/batch`）用
   `approve` 恢复或 `purge` 物理删除。站点设置 `review_auto_purge`（默认关）打开后，
   判为 `block` 会立即 purge、不再进队列等人复核；不可逆，误判无法挽回，按需开启。
-- 审核只扫公开可见图片；钩子拿到的 `url` 优先是 `external_base_url + /raw/<sha>`，未配置时回退到
-  登记外链或公开副本直链。契约见[内容审核](extend/moderator.md)。
+- 审核只扫公开可见图片，优先从未判定过的图片开始、按旧到新覆盖后才重试失败项。钩子拿到的 `url`
+  保持旧逻辑（`external_base_url + /raw/<sha>` 优先），新钩子可读取 `direct_url`、`raw_url` 与
+  `thumb_url`；超过 4999px 的图片应改用 `thumb_url`。契约见[内容审核](extend/moderator.md)。
 
 ## 常见问题
 

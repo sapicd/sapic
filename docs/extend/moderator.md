@@ -33,13 +33,13 @@ def review_image(image, config=None) -> dict:
 | `url` | 绝对地址：优先 `sapic_external_base_url + /raw/<sha>`，否则用登记的外链或公开副本直链（保持旧钩子的兼容语义） |
 | `direct_url` | 公开副本或外链的直链；没有直链时为空字符串。多数内容安全 API 不跟随 `/raw` 的 302，新钩子应优先读它 |
 | `raw_url` | `sapic_external_base_url + /raw/<sha>`；未配置对外基址时为空字符串 |
-| `thumb_url` | 公开副本直链 + 后端 `thumb_suffix`；没有缩略图能力时为空字符串 |
+| `thumb_url` | 公开副本直链 + 后端 `thumb_suffix`；没有缩略图能力时为空字符串。宽或高超过 4999px 时优先用它送审 |
 
 `config` 是该钩子自己的配置（`hooks_config[<name>]`），字段由 `hook_manifest()` 的
 `config_schema` 声明，与其他钩子一致。
 
 > 私有图（单图或继承相册）不会进入审核队列，交给钩子的只有公开可见的图片。
-> 三种地址都拿不到时 `url` 仍可能为空，钩子应返回「判不了」让下一轮重试，别猜 `pass`。
+> 多种地址都拿不到时 `url` 仍可能为空，钩子应返回「判不了」让下一轮重试，别猜 `pass`。
 
 ## 返回
 
@@ -76,14 +76,15 @@ def review_image(image, config=None) -> dict:
 ../.venv/bin/flask sa review-pending -n 50
 ```
 
-只处理 `status=enabled` 且**尚无结论**的图片，按上传时间从旧到新。每行用一条
+只处理 `status=enabled` 且**尚无结论**的图片，优先从未判定过的图片开始，按上传时间从旧到新。
+每行用一条
 `UPDATE ... WHERE review_state IS NULL` 原子抢占，多进程同时跑也不会重复判定
 （重复调用意味着重复计费）。判定卡在 `running` 超过 10 分钟（进程被杀）会重新入队。
 
 **判定失败有退避**：钩子判不了的行会退回 `review_state=NULL`，但 `reviewed_at`
 保留为本轮时间，1 小时内（`RETRY_DELAY`）不再扫它——否则一个坏钩子会让扫描
-每轮都卡在最老的 50 张、后面的图永远轮不到。退避只在**本批**图片太少时会让坏图重新入列；
-正常情况下新图先审完，1 小时后再回头重试失败图。
+每轮都卡在最老的 50 张、后面的图永远轮不到。首轮未判定过的图片始终优先，失败图要等所有
+新图扫完后才会在 1 小时后重新入队。
 
 完全不想用内置调度器时（例如已经有了统一的作业系统）：web 端设 `sapic_scheduler=0`，
 用 `flask sa scheduler` 或自己的 cron 调 `sa review-pending`：

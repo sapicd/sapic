@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: sapic 2.0.0-pre\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-11-22 12:13+0800\n"
+"POT-Creation-Date: 2026-12-02 20:03+0800\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language: en\n"
@@ -137,7 +137,8 @@ msgid "OIDC 回调 400 `invalid oidc state`"
 msgstr "OIDC callback returns 400 `invalid oidc state`"
 
 #: ../../faq.md
-msgid "回调域名/协议与发起时不一致：检查 `sapic_proxyfix`、外层 TLS 透传与 OIDC 侧登记的回调地址"
+#, fuzzy
+msgid "回调域名/协议与发起时不一致：检查 `sapic_proxyfix`、外层 TLS 透传与 OIDC 服务端登记的回调地址"
 msgstr ""
 "The callback domain or scheme differs from the one used to start the "
 "flow: check `sapic_proxyfix`, TLS passthrough on the outer layer and the "
@@ -151,7 +152,8 @@ msgstr "Login says the account is not active"
 msgid ""
 "`status=1` 与待审核（`-1`）能登录；已拒绝 / 已禁用不行，管理员在 `/admin/users` "
 "处理。待审核账号可正常浏览，只是不能上传图片"
-msgstr "`status=1` and pending (`-1`) accounts can sign in; rejected / disabled "
+msgstr ""
+"`status=1` and pending (`-1`) accounts can sign in; rejected / disabled "
 "ones cannot, and an administrator handles them under `/admin/users`. A "
 "pending account can browse normally, it just cannot upload images"
 
@@ -291,6 +293,44 @@ msgstr ""
 "the allowed referrers, or turn the switch off"
 
 #: ../../faq.md
+msgid "公开图的链接也是 `/raw/<sha>`"
+msgstr ""
+
+#: ../../faq.md
+msgid "默认 `link_mode=raw`：统一出口才能让防盗链、IP 访问控制与限速覆盖全部图片；需要存储直链请在后台切「外链模式」"
+msgstr ""
+
+#: ../../faq.md
+msgid "`/raw` 返回 429"
+msgstr "`/raw` returns 429"
+
+#: ../../faq.md
+msgid ""
+"触发了 `/raw` 的独立限速（`raw_rate_limit`，默认 100 次 / 分钟），后台调大或设 `0` 关闭；与 API "
+"限速分开计数"
+msgstr "The `/raw` rate limit was hit (`raw_rate_limit`, 100 requests/minute by default); raise it or set it to `0` in the admin panel. It is counted separately from the API limit."
+
+#: ../../faq.md
+msgid "IP 规则不生效 / 全站是同一个客户端"
+msgstr "IP rules have no effect / every client appears to be the same"
+
+#: ../../faq.md
+msgid ""
+"反代或容器里要开 `sapic_proxyfix=1`，否则所有页面、API 与 `/raw` 看到的都是代理地址；`127.0.0.1` 与 "
+"`::1` 始终放行"
+msgstr "Behind a reverse proxy or in containers, enable `sapic_proxyfix=1`; otherwise all pages, APIs, and `/raw` see the proxy address. `127.0.0.1` and `::1` are always allowed."
+
+#: ../../faq.md
+msgid "正常浏览器被 403"
+msgstr "A normal browser is blocked with 403"
+
+#: ../../faq.md
+msgid ""
+"检查「站点设置 → 安全」的 User-Agent 过滤：默认屏蔽词命中 `bot`、`spider`、`crawler` 等，可在 "
+"`ua_block_keywords` 调整"
+msgstr "Check User-Agent filtering under Site Settings → Security. The default block list matches `bot`, `spider`, `crawler`, etc.; adjust `ua_block_keywords` as needed."
+
+#: ../../faq.md
 msgid "管理员在图库里看不到别人的公开图"
 msgstr "Administrators cannot see other users public images in the library"
 
@@ -300,7 +340,7 @@ msgstr ""
 "The personal library only contains your own and shared images; switch to "
 "the site-wide view explicitly (`scope=all`, public images only)"
 
-#: ../../faq.md:52
+#: ../../faq.md:56
 msgid "后台与扩展"
 msgstr "Admin and extensions"
 
@@ -369,7 +409,7 @@ msgstr ""
 "You are signed in as a normal account; admin routes render 404 for non-"
 "administrators instead of saying forbidden"
 
-#: ../../faq.md:63
+#: ../../faq.md:67
 msgid ""
 "写钩子时遇到的具体问题（插槽不出现、按钮没反应、配置存不上）见 "
 "[钩子基础契约](extend/contract.md)；本页只管「服务本身不对劲」。"

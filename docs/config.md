@@ -49,7 +49,7 @@ cd server && ../.venv/bin/python -c "import json; from sapic.basis.conf import l
 | 上传 | `allow_anonymous_upload`、`upload_notice`、`upload_allowed_ext`、`upload_image_max_size`、`upload_video_max_size`、`upload_count_limit`、`allow_video`、`upload_fetch_proxy`（URL 抓取代理，见下） |
 | 有效期 | `image_expire_default_days`、`image_expire_max_days`（0 表示不启用规则） |
 | 存储 | `storage_replica`（多副本）、`allow_user_backends`、`user_backend_limit` |
-| 外链与访问控制 | `link_mode`（`raw` 统一出口 / `direct` 存储直链）、`raw_rate_limit`（次 / 分钟，0 关闭）、`raw_ip_mode`（`off` / `allow` / `deny`）、`raw_ip_list`（IP / CIDR）、`hotlink_allow_empty`（空 Referer 是否放行） |
+| 外链与访问控制 | `link_mode`（`raw` 统一出口 / `direct` 存储直链）、`raw_rate_limit`（次 / 分钟，0 关闭）、`ip_access_mode`（全站 `off` / `allow` / `deny`）、`ip_access_list`（IP / CIDR）、`ua_control_enabled`、`ua_allow_empty`、`ua_block_keywords`、`hotlink_allow_empty`（Referer 允许空来源） |
 | 注册与账号 | `allow_register`、`register_review`、`password_login`、`forbidden_username`、`default_album_visibility` |
 | 审核 | `review_auto_purge`（默认关；开则 moderator 判 `block` 立即删除，不进审核队列，误判不可挽回） |
 | 演示账号 | `demo_rotate_enabled`、`demo_rotate_username`、`demo_rotate_password`、`demo_rotate_interval`（秒，60～86400） |
@@ -85,10 +85,18 @@ cd server && ../.venv/bin/python -c "import json; from sapic.basis.conf import l
 - `link_mode` 默认 `raw`：**所有**图片对外都是 `/raw/<sha>`，公开副本再 302 到存储直链。
   这是唯一能让防盗链、IP 访问控制与限速覆盖全部图片的形态；`direct` 仍可用（少一次跳转），
   但公开图的规则得在 CDN/nginx 上另配。302 一律 `Cache-Control: no-store`，否则判定会被缓存住。
-- `raw_rate_limit` 与 `api_rate_limit` 各自计数，互不占用对方的额度；`/raw` 的解析结果
-  （本地路径 / 302 目标）缓存 30 秒，配了 `sapic_redis_url` 时跨 worker 共享，删图、改可见性
-  与后端变更会主动失效。
-- `raw_ip_mode` 判的是 `request.remote_addr`，**反代/容器部署要设 `sapic_proxyfix=1`**，否则
-  看到的是代理地址。`raw_ip_list` 为空时规则不生效：避免一次误配把全站图片锁死。
-- `hotlink_allow_empty` 是站点级规则（用户只维护自己的放行域名），原本在个人设置里。
+- 后台站点设置的标签页支持锚点：`#site`、`#upload`、`#security`、`#system`、`#mail`。
+- `raw_rate_limit` 默认 100 次 / 分钟，与 `api_rate_limit` 各自计数，互不占用对方的额度；
+  `/raw` 的解析结果（本地路径 / 302 目标）缓存 30 秒，配了 `sapic_redis_url` 时跨 worker 共享，
+  删图、改可见性与后端变更会主动失效。
+- `ip_access_mode` / `ip_access_list` 是**全站**规则，覆盖所有页面、API 与 `/raw`；IPv4、IPv6
+  与 CIDR 均可，`ip_access_list` 为空时规则不生效。环回地址 `127.0.0.0/8` 与 `::1` 始终放行，
+  避免误配把自己锁在外面。规则读的是 `request.remote_addr`，**反代/容器部署要设
+  `sapic_proxyfix=1`**，否则看到的是代理地址。
+- User-Agent 过滤默认开启（`ua_control_enabled=true`）：`ua_allow_empty` 默认放行空 UA，
+  `ua_block_keywords` 默认屏蔽 `bot,spider,crawler,scanner,semrush,ahrefs,bytespider,petalbot,dotbot,blexbot,mj12bot`。
+- `hotlink_allow_empty`（Referer 允许空来源）是站点级规则，仅对已开启防盗链的图片生效；
+  用户只维护自己的放行域名。
+- 新默认值只在数据库中没有对应设置时生效。升级已有站点后，请在后台「安全」标签确认
+  `/raw` 限速与 User-Agent 屏蔽词是否符合预期。
 - 新增配置项必须同时接进「后台表单 + 实际生效点」，不要留下只存不用的开关。

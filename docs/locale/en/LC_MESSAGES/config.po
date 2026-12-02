@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: sapic 2.0.0-pre\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-11-22 15:58+0800\n"
+"POT-Creation-Date: 2026-12-02 20:03+0800\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language: en\n"
@@ -297,6 +297,18 @@ msgid "给图片直链加前缀，空则按当前请求的域名补全"
 msgstr "Prefix for image links; empty derives it from the current request's host"
 
 #: ../../config.md
+msgid "`REDIS_URL`"
+msgstr "`REDIS_URL`"
+
+#: ../../config.md
+msgid "`sapic_redis_url`"
+msgstr "`sapic_redis_url`"
+
+#: ../../config.md
+msgid "`/raw` 解析缓存的可选 Redis（`redis://host:6379/0`）；空或连不上时自动降级为进程内缓存"
+msgstr "Optional Redis for the `/raw` resolution cache (`redis://host:6379/0`); empty or unreachable falls back to the in-process cache"
+
+#: ../../config.md
 msgid "`SCHEDULER`"
 msgstr "`SCHEDULER`"
 
@@ -353,13 +365,13 @@ msgstr ""
 "Moderation scan interval (seconds), minimum 10; the round is skipped when"
 " no `moderator` hook is enabled"
 
-#: ../../config.md:30
+#: ../../config.md:31
 msgid "排查环境变量是否写对时，直接打印最终生效的配置："
 msgstr ""
 "To check whether your environment variables are right, print the "
 "effective config:"
 
-#: ../../config.md:36
+#: ../../config.md:37
 msgid ""
 "本地没有 `server/.cfg` 也能直接跑（默认 SQLite + 内置密钥）；想切换到开发默认值 （DEBUG、DEBUG "
 "日志）时在命令前加 `sapic_env=dev`。"
@@ -368,11 +380,11 @@ msgstr ""
 "default); to switch to the development defaults (DEBUG and DEBUG logs) "
 "prefix the command with `sapic_env=dev`."
 
-#: ../../config.md:39
+#: ../../config.md:40
 msgid "站点设置"
 msgstr "Site settings"
 
-#: ../../config.md:41
+#: ../../config.md:42
 msgid ""
 "存在 `settings` 表，默认值与校验集中在 `sapic/libs/settings.py` 的 `DEFAULTS`， "
 "后台「站点设置」页（`PUT /api/v2/settings`，仅管理员）维护，可写键与类型校验在 "
@@ -432,6 +444,22 @@ msgstr ""
 "`user_backend_limit`"
 
 #: ../../config.md
+msgid "外链与访问控制"
+msgstr "External links and access control"
+
+#: ../../config.md
+msgid ""
+"`link_mode`（`raw` 统一出口 / `direct` 存储直链）、`raw_rate_limit`（次 / 分钟，0 "
+"关闭）、`ip_access_mode`（全站 `off` / `allow` / `deny`）、`ip_access_list`（IP / "
+"CIDR）、`ua_control_enabled`、`ua_allow_empty`、`ua_block_keywords`、`hotlink_allow_empty`（Referer"
+" 允许空来源）"
+msgstr ""
+"`link_mode` (`raw` unified exit / `direct` storage link), `raw_rate_limit` "
+"(requests/minute, 0 disables), `ip_access_mode` (site-wide `off` / `allow` / "
+"`deny`), `ip_access_list` (IP / CIDR), `ua_control_enabled`, `ua_allow_empty`, "
+"`ua_block_keywords`, `hotlink_allow_empty` (allow empty Referer)"
+
+#: ../../config.md
 msgid "注册与账号"
 msgstr "Registration and accounts"
 
@@ -448,9 +476,9 @@ msgstr "Moderation"
 #: ../../config.md
 msgid "`review_auto_purge`（默认关；开则 moderator 判 `block` 立即删除，不进审核队列，误判不可挽回）"
 msgstr ""
-"`review_auto_purge` (off by default; when on, a moderator `block` deletes "
-"the image immediately without entering the review queue — false positives "
-"cannot be undone)"
+"`review_auto_purge` (off by default; when on, a moderator `block` deletes"
+" the image immediately without entering the review queue — false "
+"positives cannot be undone)"
 
 #: ../../config.md
 msgid "演示账号"
@@ -495,11 +523,11 @@ msgstr ""
 "`hooks_state`, `hooks_config`, `hooks_imported` (written by the hooks "
 "API, outside the key allowlist)"
 
-#: ../../config.md:58
+#: ../../config.md:60
 msgid "几个容易踩的点："
 msgstr "A few gotchas:"
 
-#: ../../config.md:60
+#: ../../config.md:62
 msgid ""
 "`upload_fetch_proxy` 是**兜底**代理：直连拿到可用图片就不碰它，只有这一次直连「没拿到可用响应」 "
 "才用它重试一次——包括超时 / 连接错误 / 本地解析不了，以及被反爬或地区限制时边缘节点直接回的 4xx/5xx、还有 200 但内容是 "
@@ -524,26 +552,26 @@ msgstr ""
 "`direct url fetch failed (...), retrying via proxy` line confirming the "
 "fallback."
 
-#: ../../config.md:68
+#: ../../config.md:70
 msgid "`upload_count_limit` 是**单次批次**的前端队列限制，后端每次请求只处理一个文件， 想限制「每天能传多少」要另立语义。"
 msgstr ""
 "`upload_count_limit` is a **per-batch** limit on the front-end queue; the"
 " backend handles one file per request, so limiting e.g. uploads per day "
 "needs a different concept."
 
-#: ../../config.md:70
+#: ../../config.md:72
 msgid "`image_expire_max_days` 一旦大于 0，就不允许再创建永久图片，未指定时按上限处理。"
 msgstr ""
 "Once `image_expire_max_days` is greater than 0, permanent images can no "
 "longer be created; an unspecified expiry is clamped to the limit."
 
-#: ../../config.md:71
+#: ../../config.md:73
 msgid "`allow_video` 关掉后视频后缀直接拒收；后缀白名单仍是第一道门。"
 msgstr ""
 "With `allow_video` off, video extensions are rejected outright; the "
 "extension allowlist remains the first gate."
 
-#: ../../config.md:72
+#: ../../config.md:74
 msgid ""
 "`upload_allowed_ext` 默认**不含 `svg`**：SVG 能在同源执行脚本，只有明确加回才允许上传 "
 "（本地上传、头像与外链导入同一口径），并且 `/raw/<sha>` 对 SVG 一律返回 `Content-Disposition: "
@@ -556,13 +584,13 @@ msgstr ""
 "attachment` + `application/octet-stream`, so it never renders under the "
 "site origin."
 
-#: ../../config.md:75
+#: ../../config.md:77
 msgid "`password_login` 关掉后本地登录与注册接口直接 403，只剩统一登录入口。"
 msgstr ""
 "With `password_login` off, the local login and registration endpoints "
 "return 403 and only single sign-on remains."
 
-#: ../../config.md:76
+#: ../../config.md:78
 msgid ""
 "演示账号轮换只在开关打开、用户名和密码都填了时生效：调度器按 `demo_rotate_interval` "
 "把该本地账号的密码重置回配置值（登录名统一转小写），同时吊销它的会话与 PAT。 "
@@ -577,7 +605,7 @@ msgstr ""
 "password is only returned as a mask, and sending the mask back unchanged "
 "means keep it."
 
-#: ../../config.md:80
+#: ../../config.md:82
 msgid ""
 "`site_announcement`（全站公告）只解析三种排版：`**加粗**`、`[文字](https://链接)`、 "
 "空行分段（单换行也换行）。链接只认 `http(s)://` 与 `mailto:`，其余写法按原文显示； 它是纯文本语法，**不执行任何 "
@@ -590,7 +618,62 @@ msgstr ""
 "**never executes HTML tags** (the front end builds nodes, there is no "
 "`v-html`)."
 
-#: ../../config.md:83
+#: ../../config.md:85
+msgid ""
+"`link_mode` 默认 `raw`：**所有**图片对外都是 `/raw/<sha>`，公开副本再 302 到存储直链。 "
+"这是唯一能让防盗链、IP 访问控制与限速覆盖全部图片的形态；`direct` 仍可用（少一次跳转）， 但公开图的规则得在 CDN/nginx "
+"上另配。302 一律 `Cache-Control: no-store`，否则判定会被缓存住。"
+msgstr ""
+
+#: ../../config.md:88
+msgid "后台站点设置的标签页支持锚点：`#site`、`#upload`、`#security`、`#system`、`#mail`。"
+msgstr "The admin site-settings tabs support anchors: `#site`, `#upload`, `#security`, `#system`, `#mail`."
+
+#: ../../config.md:89
+msgid ""
+"`raw_rate_limit` 默认 100 次 / 分钟，与 `api_rate_limit` 各自计数，互不占用对方的额度； `/raw` "
+"的解析结果（本地路径 / 302 目标）缓存 30 秒，配了 `sapic_redis_url` 时跨 worker 共享， "
+"删图、改可见性与后端变更会主动失效。"
+msgstr ""
+"`raw_rate_limit` defaults to 100 requests/minute and is counted separately "
+"from `api_rate_limit`. `/raw` resolution results (local path / 302 target) are "
+"cached for 30 seconds, shared across workers when `sapic_redis_url` is set, "
+"and invalidated when images, visibility, or backends change."
+
+#: ../../config.md:92
+msgid ""
+"`ip_access_mode` / `ip_access_list` 是**全站**规则，覆盖所有页面、API 与 "
+"`/raw`；IPv4、IPv6 与 CIDR 均可，`ip_access_list` 为空时规则不生效。环回地址 `127.0.0.0/8` 与"
+" `::1` 始终放行， 避免误配把自己锁在外面。规则读的是 `request.remote_addr`，**反代/容器部署要设 "
+"`sapic_proxyfix=1`**，否则看到的是代理地址。"
+msgstr ""
+"`ip_access_mode` / `ip_access_list` is a **site-wide** rule covering all "
+"pages, APIs, and `/raw`; IPv4, IPv6 and CIDR are supported, and an empty "
+"`ip_access_list` disables the rule. Loopback addresses `127.0.0.0/8` and "
+"`::1` are always allowed so a typo cannot lock you out. The rule reads "
+"`request.remote_addr`; **set `sapic_proxyfix=1` behind a reverse proxy or in "
+"containers**, otherwise it sees the proxy address."
+
+#: ../../config.md:96
+msgid ""
+"User-Agent 过滤默认开启（`ua_control_enabled=true`）：`ua_allow_empty` 默认放行空 UA， "
+"`ua_block_keywords` 默认屏蔽 "
+"`bot,spider,crawler,scanner,semrush,ahrefs,bytespider,petalbot,dotbot,blexbot,mj12bot`。"
+msgstr ""
+"User-Agent filtering is enabled by default (`ua_control_enabled=true`): "
+"`ua_allow_empty` allows an empty User-Agent by default, and "
+"`ua_block_keywords` blocks "
+"`bot,spider,crawler,scanner,semrush,ahrefs,bytespider,petalbot,dotbot,blexbot,mj12bot`."
+
+#: ../../config.md:98
+msgid "`hotlink_allow_empty`（Referer 允许空来源）是站点级规则，仅对已开启防盗链的图片生效； 用户只维护自己的放行域名。"
+msgstr "`hotlink_allow_empty` (Allow empty Referer) is a site-wide rule that only applies to images with hotlink protection enabled; users maintain their own allowlist."
+
+#: ../../config.md:100
+msgid "新默认值只在数据库中没有对应设置时生效。升级已有站点后，请在后台「安全」标签确认 `/raw` 限速与 User-Agent 屏蔽词是否符合预期。"
+msgstr "New defaults apply only when the corresponding key is absent from the database. After upgrading an existing site, check the `/raw` rate limit and User-Agent block list on the Security tab."
+
+#: ../../config.md:102
 msgid "新增配置项必须同时接进「后台表单 + 实际生效点」，不要留下只存不用的开关。"
 msgstr ""
 "A new config option must be wired into both the admin form and the code "

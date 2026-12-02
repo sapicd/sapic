@@ -176,9 +176,11 @@ server/sapic/
   `no-store`（`/raw` 平时是一年 `immutable`），放行时降级为 `private` 并 `Vary: Referer`，避免共享
   缓存把校验绕过去。私有图不受影响（已有 `can_view`，且会话 Cookie 是 `SameSite=Lax`）。
   `link_mode=direct` 时的公开直链不经过 sapic，这些规则需要在 CDN/nginx 侧另配。
-- 与防盗链并列的还有两道 `/raw` 站点级门槛：`raw_rate_limit`（独立于 API 的每分钟配额）与
-  `raw_ip_mode` + `raw_ip_list`（`libs/access.py`，IPv4/IPv6/CIDR；列表为空时规则不生效）。
-  它们同样只在 `/raw` 生效，所以默认的 `link_mode=raw` 是这套访问控制成立的前提。
+- 站点级门槛有 `raw_rate_limit`（独立于 API 的每分钟配额，默认 100）与
+  `ip_access_mode` + `ip_access_list`（`libs/access.py`，覆盖所有页面、API 与 `/raw`；
+  IPv4/IPv6/CIDR，列表为空时规则不生效，环回地址始终放行）。另有默认开启的 User-Agent
+  过滤（`ua_control_enabled` / `ua_allow_empty` / `ua_block_keywords`）。
+  `link_mode=raw` 仍是让限速覆盖全部图片的前提。
 - 后端行（`storage_backends`）由「启用的存储钩子」自动派生：启动时与每次 `list_backends()` 都会
   `sync_backends()`，为每个启用的 `catalog=upload` 钩子补一行。**存储驱动的凭据只配在后端行**
   （`config`，新增/修改时按 `config_schema.required` 校验，缺项报 400 且列表标「待配置」）；

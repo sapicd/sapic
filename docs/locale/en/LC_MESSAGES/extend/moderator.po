@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: sapic 2.0.0-pre\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-11-22 15:58+0800\n"
+"POT-Creation-Date: 2026-12-02 20:03+0800\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language: en\n"
@@ -116,15 +116,34 @@ msgid "`url`"
 msgstr "`url`"
 
 #: ../../extend/moderator.md:7
-msgid ""
-"绝对地址：优先 `sapic_external_base_url + /raw/<sha>`，否则用登记的外链或公开副本直链（多数内容安全 API"
-" 接受图片 URL）"
-msgstr ""
-"Absolute address: `sapic_external_base_url + /raw/<sha>` first, otherwise"
-" a registered external link or a public replica URL (most moderation APIs"
-" accept an image URL)"
+msgid "绝对地址：优先 `sapic_external_base_url + /raw/<sha>`，否则用登记的外链或公开副本直链（保持旧钩子的兼容语义）"
+msgstr "Absolute address: `sapic_external_base_url + /raw/<sha>` first, otherwise a registered external link or a public replica URL (preserves the legacy hook semantics)"
 
-#: ../../extend/moderator.md:35
+#: ../../extend/moderator.md:7
+msgid "`direct_url`"
+msgstr "`direct_url`"
+
+#: ../../extend/moderator.md:7
+msgid "公开副本或外链的直链；没有直链时为空字符串。多数内容安全 API 不跟随 `/raw` 的 302，新钩子应优先读它"
+msgstr "Direct link to a public replica or the registered external link; empty when there is no direct link. Many moderation APIs do not follow the `/raw` 302, so newer hooks should prefer it."
+
+#: ../../extend/moderator.md:7
+msgid "`raw_url`"
+msgstr "`raw_url`"
+
+#: ../../extend/moderator.md:7
+msgid "`sapic_external_base_url + /raw/<sha>`；未配置对外基址时为空字符串"
+msgstr "`sapic_external_base_url + /raw/<sha>`; empty when no external base URL is configured"
+
+#: ../../extend/moderator.md:7
+msgid "`thumb_url`"
+msgstr "`thumb_url`"
+
+#: ../../extend/moderator.md:7
+msgid "公开副本直链 + 后端 `thumb_suffix`；没有缩略图能力时为空字符串。宽或高超过 4999px 时优先用它送审"
+msgstr "Public replica direct link plus the backend `thumb_suffix`; empty when thumbnails are unavailable. Prefer it when width or height exceeds 4999px."
+
+#: ../../extend/moderator.md:38
 msgid ""
 "`config` 是该钩子自己的配置（`hooks_config[<name>]`），字段由 `hook_manifest()` 的 "
 "`config_schema` 声明，与其他钩子一致。"
@@ -133,18 +152,18 @@ msgstr ""
 "fields are declared by `config_schema` in `hook_manifest()` like any "
 "other hook."
 
-#: ../../extend/moderator.md:38
+#: ../../extend/moderator.md:41
 msgid ""
-"私有图（单图或继承相册）不会进入审核队列，交给钩子的只有公开可见的图片。 三种地址都拿不到时 `url` "
+"私有图（单图或继承相册）不会进入审核队列，交给钩子的只有公开可见的图片。 多种地址都拿不到时 `url` "
 "仍可能为空，钩子应返回「判不了」让下一轮重试，别猜 `pass`。"
 msgstr ""
 "Private images (either the image override or inherited from the album) "
 "never enter the moderation queue; only publicly visible images reach "
-"hooks. If all three address sources are empty, `url` is still blank — "
+"hooks. If none of the address sources are available, `url` is still blank — "
 "return \"no verdict\" so the next round retries instead of guessing "
 "`pass`."
 
-#: ../../extend/moderator.md:41
+#: ../../extend/moderator.md:44
 msgid "返回"
 msgstr "Return value"
 
@@ -188,45 +207,41 @@ msgstr ""
 "Short reason, written to `images.review_note` (truncated to 255) and "
 "shown to admins in the queue"
 
-#: ../../extend/moderator.md:53
+#: ../../extend/moderator.md:56
 msgid "多个审核钩子并用时的合并规则："
 msgstr "Merge rules when several moderation hooks are enabled:"
 
-#: ../../extend/moderator.md:55
+#: ../../extend/moderator.md:58
 msgid "**任一 `block` 即 block**（一个审核方说有问题就拦）；"
 msgstr "**Any `block` wins** (one reviewer reporting a problem blocks the image);"
 
-#: ../../extend/moderator.md:56
+#: ../../extend/moderator.md:59
 msgid "没有任何 `block`，但存在 `code != 0` 或未知 `verdict` → **不落结论**，下一轮重试；"
 msgstr ""
 "no `block` but some `code != 0` or unknown `verdict` → **no verdict is "
 "recorded**, the image is retried next round;"
 
-#: ../../extend/moderator.md:57
+#: ../../extend/moderator.md:60
 msgid "全部有效且都 `pass` 才算 `pass`。"
 msgstr "only when every hook is valid and says `pass` is the image marked `pass`."
 
-#: ../../extend/moderator.md:59
-msgid "失败时不会猜 `pass`：宁可多扫一轮，也不放行。"
-msgstr ""
-"Failures never guess `pass`: scanning one more round is cheaper than "
-"letting something through."
-
-#: ../../extend/moderator.md
+#: ../../extend/moderator.md:62
+#, fuzzy
 msgid ""
-"没给 `message` 时核心会合成一条 （如 `my_moderator: invalid verdict 'approved'`），所以后台队列里很少看不到原因；"
-"定时任务页的「上次结果」也会附上最多 3 条失败样例（`sha: note`），便于定位哪个钩子返回了什么。"
+"失败时不会猜 `pass`：宁可多扫一轮，也不放行。没给 `message` 时核心会合成一条 （如 `my_moderator: invalid"
+" verdict 'approved'`），所以后台队列里很少看不到原因； 定时任务页的「上次结果」也会附上最多 3 条失败样例（`sha: "
+"note`），便于定位哪个钩子返回了什么。"
 msgstr ""
 "When no `message` is given the core composes one (e.g. `my_moderator: "
 "invalid verdict 'approved'`), so the admin queue usually shows a reason. "
-"The scheduler page also attaches up to 3 failure samples (`sha: note`) to "
-"the \"last result\" so you can see what each hook returned."
+"The scheduler page also attaches up to 3 failure samples (`sha: note`) to"
+" the \"last result\" so you can see what each hook returned."
 
-#: ../../extend/moderator.md:61
+#: ../../extend/moderator.md:66
 msgid "执行"
 msgstr "Running it"
 
-#: ../../extend/moderator.md:63
+#: ../../extend/moderator.md:68
 msgid ""
 "**默认自动跑**：服务启动后由进程内 APScheduler 每 `SCHEDULER_REVIEW_INTERVAL`（默认 300s） "
 "扫一次，多 worker 用 `data/scheduler.lock` 选主，只有一个进程真正执行，所以不需要 cron。 调度细节见[部署 ·"
@@ -238,39 +253,37 @@ msgstr ""
 "so only one of them really runs it and no cron is needed. See [deployment"
 " · background jobs](../deploy.md) for the scheduling details."
 
-#: ../../extend/moderator.md:67
+#: ../../extend/moderator.md:72
 msgid "手动跑一批（默认 50 张，输出统计）："
 msgstr "Run one batch by hand (50 images by default, prints statistics):"
 
-#: ../../extend/moderator.md:74
+#: ../../extend/moderator.md:79
 msgid ""
-"只处理 `status=enabled` 且**尚无结论**的图片，按上传时间从旧到新。每行用一条 `UPDATE ... WHERE "
-"review_state IS NULL` 原子抢占，多进程同时跑也不会重复判定 （重复调用意味着重复计费）。判定卡在 `running` 超过 "
-"10 分钟（进程被杀）会重新入队。"
+"只处理 `status=enabled` 且**尚无结论**的图片，优先从未判定过的图片开始，按上传时间从旧到新。 每行用一条 `UPDATE "
+"... WHERE review_state IS NULL` 原子抢占，多进程同时跑也不会重复判定 （重复调用意味着重复计费）。判定卡在 "
+"`running` 超过 10 分钟（进程被杀）会重新入队。"
 msgstr ""
-"Only images with `status=enabled` and **no verdict yet** are processed, "
-"oldest upload first. Each row is claimed atomically with an `UPDATE ... "
-"WHERE review_state IS NULL`, so concurrent processes never judge the same"
-" image twice (a duplicate call costs money twice). A row stuck in "
-"`running` for more than 10 minutes (the process was killed) is queued "
-"again."
+"Only images with `status=enabled` and **no verdict yet** are processed. "
+"Images that have never been judged always come first, oldest upload first. "
+"Each row is claimed atomically with an `UPDATE ... WHERE review_state IS "
+"NULL`, so concurrent processes never judge the same image twice (a "
+"duplicate call costs money twice). A row stuck in `running` for more than "
+"10 minutes (the process was killed) is queued again."
 
-#: ../../extend/moderator.md
+#: ../../extend/moderator.md:84
 msgid ""
-"**判定失败有退避**：钩子判不了的行会退回 `review_state=NULL`，但 `reviewed_at` "
-"保留为本轮时间，1 小时内（`RETRY_DELAY`）不再扫它——否则一个坏钩子会让扫描 "
-"每轮都卡在最老的 50 张、后面的图永远轮不到。退避只在**本批**图片太少时会让坏图重新入列；"
-"正常情况下新图先审完，1 小时后再回头重试失败图。"
+"**判定失败有退避**：钩子判不了的行会退回 `review_state=NULL`，但 `reviewed_at` 保留为本轮时间，1 "
+"小时内（`RETRY_DELAY`）不再扫它——否则一个坏钩子会让扫描 每轮都卡在最老的 50 "
+"张、后面的图永远轮不到。首轮未判定过的图片始终优先，失败图要等所有 新图扫完后才会在 1 小时后重新入队。"
 msgstr ""
 "**Failed verdicts back off**: a row the hook cannot judge returns to "
-"`review_state=NULL` but keeps `reviewed_at` from the current round, and is "
-"skipped for one hour (`RETRY_DELAY`). Otherwise a broken hook would pin "
-"every scan to the same oldest 50 rows and the rest of the queue would never "
-"be reached. Backoff only lets failed rows back in early when the batch has "
-"too few images; normally new images are judged first and failures are "
-"retried an hour later."
+"`review_state=NULL` but keeps `reviewed_at` from the current round, and "
+"is skipped for one hour (`RETRY_DELAY`). Otherwise a broken hook would "
+"pin every scan to the same oldest 50 rows and the rest of the queue would "
+"never be reached. Images never judged always take priority; failed rows "
+"are retried an hour later, after all new images have been scanned."
 
-#: ../../extend/moderator.md:78
+#: ../../extend/moderator.md:89
 msgid ""
 "完全不想用内置调度器时（例如已经有了统一的作业系统）：web 端设 `sapic_scheduler=0`， 用 `flask sa "
 "scheduler` 或自己的 cron 调 `sa review-pending`："
@@ -279,11 +292,11 @@ msgstr ""
 " have a central job system): set `sapic_scheduler=0` on the web side and "
 "let `flask sa scheduler` or your own cron call `sa review-pending`:"
 
-#: ../../extend/moderator.md:85
+#: ../../extend/moderator.md:96
 msgid "结论与管理员处理"
 msgstr "Verdicts and admin handling"
 
-#: ../../extend/moderator.md:87
+#: ../../extend/moderator.md:98
 msgid "`images.review_state`："
 msgstr "`images.review_state`:"
 
@@ -331,7 +344,7 @@ msgstr ""
 "Blocked: immediately invisible on the public surface (anonymous `/raw` "
 "access, the plaza, public lists)"
 
-#: ../../extend/moderator.md:96
+#: ../../extend/moderator.md:107
 msgid "管理接口（均需 `admin`，不进 OpenAPI 文档）："
 msgstr "Admin endpoints (all need `admin` and stay out of the OpenAPI document):"
 
@@ -387,38 +400,38 @@ msgid ""
 "`{\"action\": \"approve|block|purge\", \"shas\": [\"...\"]}` 批量处理，单次上限 "
 "100 张，按 sha 去重；返回 `{\"action\": ..., \"affected\": n}`"
 msgstr ""
-"`{\"action\": \"approve|block|purge\", \"shas\": [\"...\"]}` processes a batch, "
-"capped at 100 images per call and deduplicated by sha; returns "
+"`{\"action\": \"approve|block|purge\", \"shas\": [\"...\"]}` processes a "
+"batch, capped at 100 images per call and deduplicated by sha; returns "
 "`{\"action\": ..., \"affected\": n}`"
 
-#: ../../extend/moderator.md:104
+#: ../../extend/moderator.md:115
 msgid ""
 "`purge` 与过期清理走同一条路径（`libs/images.purge_image`），sha 不会被复用。 "
 "后台「审核队列」页（`/admin/review`）把这张队列可视化，支持逐张与批量放行/删除。"
 msgstr ""
 "`purge` goes through the same path as the expiry sweep "
 "(`libs/images.purge_image`), so a sha is never reused. The admin Review "
-"queue page (`/admin/review`) visualizes this queue and supports approving "
-"or purging images one by one or in bulk."
+"queue page (`/admin/review`) visualizes this queue and supports approving"
+" or purging images one by one or in bulk."
 
-#: ../../extend/moderator.md:107
+#: ../../extend/moderator.md:118
 msgid ""
 "站点设置 `review_auto_purge`（默认关）打开后，扫描判定为 `block` 的图片会**立即被 purge** "
 "（副本与行一起删除），不进队列等人复核。这是不可逆操作，误判无法放行挽回，只在能接受 直接删除的部署里开启；默认关闭时 `block` "
 "只隐藏，由管理员在队列里看过再决定。"
 msgstr ""
-"When the site setting `review_auto_purge` is on (off by default), an image "
-"judged `block` is **purged immediately** (replicas and row deleted) and never "
-"enters the queue for review. This is irreversible — a false positive cannot "
-"be approved back — so enable it only where direct deletion is acceptable. "
-"With the default off, `block` only hides the image and an admin decides in "
-"the queue."
+"When the site setting `review_auto_purge` is on (off by default), an "
+"image judged `block` is **purged immediately** (replicas and row deleted)"
+" and never enters the queue for review. This is irreversible — a false "
+"positive cannot be approved back — so enable it only where direct "
+"deletion is acceptable. With the default off, `block` only hides the "
+"image and an admin decides in the queue."
 
-#: ../../extend/moderator.md:111
+#: ../../extend/moderator.md:122
 msgid "最小实现"
 msgstr "Minimal implementation"
 
-#: ../../extend/moderator.md:164
+#: ../../extend/moderator.md:175
 #, python-brace-format
 msgid ""
 "装法与其他钩子一致：放进 `server/data/hooks/`，然后 `POST /api/v2/hooks/import "
@@ -428,11 +441,11 @@ msgstr ""
 "`POST /api/v2/hooks/import {\"module\": \"my_moderator\"}`, then enable "
 "and configure it on the admin hooks page."
 
-#: ../../extend/moderator.md:167
+#: ../../extend/moderator.md:178
 msgid "注意"
 msgstr "Caveats"
 
-#: ../../extend/moderator.md:169
+#: ../../extend/moderator.md:180
 msgid ""
 "钩子跑在扫描进程里（`flask sa review-pending`），**不要**假设有请求上下文（没有 `request`、 没有 "
 "`g`）；需要站点地址就读 `image[\"url\"]` 或自己的配置。"
@@ -441,31 +454,33 @@ msgstr ""
 "assume a request context (no `request`, no `g`); read the site address "
 "from `image[\"url\"]` or from your own configuration."
 
-#: ../../extend/moderator.md:171
+#: ../../extend/moderator.md:182
 msgid "单张判定要自己设超时；整批的吞吐由 `-n` 与 cron 频率控制，核心不并发调用审核钩子。"
 msgstr ""
 "Set your own timeout for a single verdict; batch throughput is controlled"
 " by `-n` and the cron frequency, and the core never calls moderation "
 "hooks concurrently."
 
-#: ../../extend/moderator.md:172
+#: ../../extend/moderator.md:183
 msgid "返回 `block` 之前**不要**自行改库；判定结果由核心统一写入，管理员处理也只走 `/review` 接口。"
 msgstr ""
 "**Do not** write to the database before returning `block`; verdicts are "
 "recorded by the core, and admin actions only go through the `/review` "
 "endpoints."
 
-#: ../../extend/moderator.md:173
+#: ../../extend/moderator.md:184
 msgid "视频默认也会送审（`is_video` 为 `true`）；不想审就按示例直接返回 `pass`。"
 msgstr ""
 "Videos are submitted too (`is_video` is `true`); return `pass` as in the "
 "example if you do not want to review them."
 
-#: ../../extend/moderator.md:174
+#: ../../extend/moderator.md:185
+#, fuzzy
 msgid ""
-"`block` 收口的是**本站入口**（`/raw` 的匿名访问、公开列表、广场），不是\"内容撤回\"： 如果存储后端是公有读桶，`src` "
-"那条 CDN 直链仍然可访问，彻底撤回只能由管理员 `purge`（删对象）或调整桶权限。要强约束就把后端设成 "
-"`visibility=private`， 所有读取都走 `/raw`。"
+"`block` 收口的是**本站入口**（`/raw` 的匿名访问、公开列表、广场），不是\"内容撤回\"： 默认 `link_mode=raw`"
+" 时 `src` 就是 `/raw`，拦截后该地址立即 403；但若切到 `link_mode=direct`， "
+"公有读桶里那条对象仍可被直接访问，彻底撤回只能由管理员 `purge`（删对象）或调整桶权限。 要强约束就保持默认模式，或把后端设成 "
+"`visibility=private`，所有读取都走 `/raw`。"
 msgstr ""
 "`block` closes off **this site's entry points** (anonymous `/raw`, public"
 " lists, the plaza); it is not a “content retraction”: with a public-read "
@@ -473,4 +488,10 @@ msgstr ""
 "admin `purge` (delete the object) or a bucket policy change. For a hard "
 "guarantee set the backend to `visibility=private` and route every read "
 "through `/raw`."
+
+#~ msgid "失败时不会猜 `pass`：宁可多扫一轮，也不放行。"
+#~ msgstr ""
+#~ "Failures never guess `pass`: scanning "
+#~ "one more round is cheaper than "
+#~ "letting something through."
 

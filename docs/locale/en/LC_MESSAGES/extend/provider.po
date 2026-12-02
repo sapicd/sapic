@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: sapic 2.0.0-pre\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-11-22 12:13+0800\n"
+"POT-Creation-Date: 2026-12-02 20:03+0800\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language: en\n"
@@ -24,11 +24,12 @@ msgid "登录 Provider（`catalog = \"auth\"`）"
 msgstr "Login providers (`catalog = \"auth\"`)"
 
 #: ../../extend/provider.md:3
-msgid "内置的 `oidc` 钩子（标准 OIDC 统一登录）就是按这份契约实现的，第三方包照着实现即可接入， 核心代码不需要改。"
+#, fuzzy
+msgid "内置的 `oidc` 钩子（OIDC 统一登录）就是按这份契约实现的，第三方包照着实现即可接入， 核心代码不需要改。"
 msgstr ""
-"The built-in `oidc` hook (standard OIDC single sign-on) is implemented against"
-" this contract; a third-party package plugs in by doing the same, without"
-" touching the core."
+"The built-in `oidc` hook (standard OIDC single sign-on) is implemented "
+"against this contract; a third-party package plugs in by doing the same, "
+"without touching the core."
 
 #: ../../extend/provider.md:6
 msgid ""
@@ -61,13 +62,14 @@ msgstr "`oidc_authorize_url`"
 #: ../../extend/provider.md
 msgid ""
 "返回把浏览器送去 Provider 的完整地址。参数 `config` 是后台保存的钩子配置，`state` 必须原样带上（核心用 Cookie "
-"校验回跳）；`redirect_uri` 是本站的回调地址（后台配置页可见），必须原样传给 Provider。失败抛 `ValueError`（英文消息），核心返回 400。"
+"校验回跳）；`redirect_uri` 是本站的回调地址（后台配置页可见），必须原样传给 Provider。失败抛 "
+"`ValueError`（英文消息），核心返回 400。"
 msgstr ""
 "Return the full URL that sends the browser to the provider. `config` is "
 "the hook config saved in the admin, and `state` must be passed through "
 "unchanged (the core validates it with a cookie on the way back); "
-"`redirect_uri` is our callback URL (visible on the admin config page) and "
-"must be passed to the provider unchanged. Raise `ValueError` (English "
+"`redirect_uri` is our callback URL (visible on the admin config page) and"
+" must be passed to the provider unchanged. Raise `ValueError` (English "
 "message) on failure and the core returns 400."
 
 #: ../../extend/provider.md
@@ -76,14 +78,15 @@ msgstr "`oidc_exchange`"
 
 #: ../../extend/provider.md
 msgid ""
-"用 `code` 换用户信息并返回下面的字典；`redirect_uri` 必须与授权时一致（多数 Provider 会校验）。抛 `ValueError`（英文消息，核心会写进日志）表示与 "
-"Provider 对话失败，核心跳 `/login?oidc=provider`；其他异常跳 `/login?oidc=error`。消息里带上上游的 HTTP "
+"用 `code` 换用户信息并返回下面的字典；`redirect_uri` 必须与授权时一致（多数 Provider 会校验）。抛 "
+"`ValueError`（英文消息，核心会写进日志）表示与 Provider 对话失败，核心跳 "
+"`/login?oidc=provider`；其他异常跳 `/login?oidc=error`。消息里带上上游的 HTTP "
 "状态与响应片段，排查时日志才有用。"
 msgstr ""
 "Exchange `code` for user info and return the dictionary described below; "
 "`redirect_uri` must match the one used at authorization time (most "
-"providers check it). Raising `ValueError` (English message, written to the "
-"log) means the conversation with the provider failed and the core "
+"providers check it). Raising `ValueError` (English message, written to "
+"the log) means the conversation with the provider failed and the core "
 "redirects to `/login?oidc=provider`; any other exception redirects to "
 "`/login?oidc=error`. Include the upstream HTTP status and a response "
 "excerpt in the message — that is what makes the log useful."
@@ -201,39 +204,40 @@ msgstr ""
 msgid "登录与绑定流程"
 msgstr "Login and binding flow"
 
-#: ../../extend/provider.md:49
+#: ../../extend/provider.md:52
 msgid ""
 "`<name>` 是**钩子名**（模块名）。包名写成 `sapic_oauth_github`，地址就是 "
 "`/api/v2/auth/oidc/sapic_oauth_github`，回调 "
 "`/api/v2/auth/oidc/sapic_oauth_github/callback`。"
 msgstr ""
 "`<name>` is the **hook name** (module name). A package named "
-"`sapic_oauth_github` is served at `/api/v2/auth/oidc/sapic_oauth_github`, "
-"with its callback at "
-"`/api/v2/auth/oidc/sapic_oauth_github/callback`."
+"`sapic_oauth_github` is served at `/api/v2/auth/oidc/sapic_oauth_github`,"
+" with its callback at `/api/v2/auth/oidc/sapic_oauth_github/callback`."
 
-#: ../../extend/provider.md:56
+#: ../../extend/provider.md:54
+#, fuzzy
 msgid ""
-"内置 `oidc` 钩子固定用 `/api/v2/auth/oidc` 与 `/api/v2/auth/oidc/callback`；"
-"第三方 provider 的名字只要不是 `oidc`，就自动落到通用路由，无需核心登记。"
+"内置 `oidc` 钩子固定用 `/api/v2/auth/oidc` 与 `/api/v2/auth/oidc/callback`； 第三方 "
+"provider 的名字只要不是 `oidc`，就自动落到通用路由，无需核心登记。"
 msgstr ""
 "The built-in `oidc` hook uses `/api/v2/auth/oidc` and "
 "`/api/v2/auth/oidc/callback`. Any third-party provider whose name is not "
-"`oidc` automatically uses the generic routes — no core registration needed."
+"`oidc` automatically uses the generic routes — no core registration "
+"needed."
 
-#: ../../extend/provider.md:59
+#: ../../extend/provider.md:56
+#, fuzzy
 msgid ""
-"**回调地址在后台「钩子 → 配置」页自动显示并可复制**（字段 `callback_url`）："
-"启用 provider 后打开配置页即可看到，复制去 Provider 控制台登记 Redirect URI。"
-"回调地址由部署域名生成，换域名后要重新登记。"
+"**回调地址在后台「钩子 → 配置」页自动显示并可复制**（字段 `callback_url`）： 启用 provider "
+"后打开配置页即可看到，复制去 Provider 控制台登记 Redirect URI。 回调地址由部署域名生成，换域名后要重新登记。"
 msgstr ""
 "**The callback URL is shown and copyable on the admin \"Hooks → Config\" "
-"page** (field `callback_url`): enable the provider, open its config page, "
-"then copy the URL into the provider console as the Redirect URI. The URL "
-"is generated from the deployment domain, so re-register it after a domain "
-"change."
+"page** (field `callback_url`): enable the provider, open its config page,"
+" then copy the URL into the provider console as the Redirect URI. The URL"
+" is generated from the deployment domain, so re-register it after a "
+"domain change."
 
-#: ../../extend/provider.md:51
+#: ../../extend/provider.md:59
 msgid ""
 "`bind=1` 表示把身份绑到当前登录账号（要求已登录），完成后回 `next` 并带 "
 "`?identity=bound`；失败分两种：`identity=conflict`（该身份已被另一个账号绑定， 需先去那边解绑）与 "
@@ -245,19 +249,20 @@ msgstr ""
 "already bound to another account — unbind it there first) and "
 "`identity=error` (anything else)."
 
-#: ../../extend/provider.md:54
+#: ../../extend/provider.md:62
 msgid ""
 "登录失败的回跳标记：`denied`（用户在 Provider 拒绝）、`provider`（与 Provider 对话失败， "
 "如令牌交换被拒、userinfo 报错）、`error`（钩子抛了非 `ValueError` 异常）、 `invalid`（claims 缺 "
 "`subject`）、`unlinked`（该身份没绑定本地账号）、`inactive`（账号已拒绝/被禁用）。"
-msgstr "Failure markers on the redirect: `denied` (the user refused at the "
-"provider), `provider` (the conversation with the provider failed, e.g. the "
-"token exchange was rejected or userinfo errored), `error` (the hook raised "
-"something other than `ValueError`), `invalid` (claims had no `subject`), "
-"`unlinked` (the identity is not bound to a local account), `inactive` (the "
-"account is rejected or disabled)."
+msgstr ""
+"Failure markers on the redirect: `denied` (the user refused at the "
+"provider), `provider` (the conversation with the provider failed, e.g. "
+"the token exchange was rejected or userinfo errored), `error` (the hook "
+"raised something other than `ValueError`), `invalid` (claims had no "
+"`subject`), `unlinked` (the identity is not bound to a local account), "
+"`inactive` (the account is rejected or disabled)."
 
-#: ../../extend/provider.md:57
+#: ../../extend/provider.md:65
 msgid ""
 "解绑：`DELETE /api/v2/auth/identities/<name>`，请求体带当前密码。 "
 "要求密码是为了防止只有第三方登录的账号把自己锁在门外。"
@@ -266,42 +271,44 @@ msgstr ""
 "password in the body. The password is required so an account that only "
 "has third-party logins cannot lock itself out."
 
-#: ../../extend/provider.md:59
+#: ../../extend/provider.md:67
 msgid "登录页按钮由钩子自己在 `login.after_form` 插槽里声明，所以每个 Provider 的文案/图标 都可以不同，核心不用登记。"
 msgstr ""
 "The login-page button is declared by the hook itself in the "
 "`login.after_form` slot, so every provider can have its own wording and "
 "icon without registering anything in the core."
 
-#: ../../extend/provider.md:62
+#: ../../extend/provider.md:70
 msgid "账号解析顺序（`sapic/libs/users.py` 的 `resolve_oidc_user`）："
 msgstr "Account resolution order (`resolve_oidc_user` in `sapic/libs/users.py`):"
 
-#: ../../extend/provider.md:64
+#: ../../extend/provider.md:72
 msgid "`(issuer, subject)` 已绑定 → 直接登录（账号已拒绝/禁用则拒绝，待审核可以登录）；"
-msgstr "`(issuer, subject)` is already bound → sign in directly (refused when the "
-"account is rejected or disabled; a pending account may sign in);"
+msgstr ""
+"`(issuer, subject)` is already bound → sign in directly (refused when the"
+" account is rejected or disabled; a pending account may sign in);"
 
-#: ../../extend/provider.md:65
+#: ../../extend/provider.md:73
 msgid "Provider 声明邮箱已验证、且本地同邮箱账号本身也验证过、且该账号还没绑过任何身份 → 自动关联；"
 msgstr ""
 "the provider reports a verified email, a local account with the same "
 "verified email exists, and that account has not bound any identity yet → "
 "link automatically;"
 
-#: ../../extend/provider.md:67
+#: ../../extend/provider.md:75
 msgid ""
 "否则按 Provider 信息**新建本地账号**（`register_review` 开启时落到待审核， "
 "仍然发会话、可以登录，只是不能上传），并创建默认相册。"
-msgstr "otherwise **create a local account** from the provider data (landing in "
-"pending review when `register_review` is on — it still gets a session and "
-"can sign in, it just cannot upload) and create its default album."
+msgstr ""
+"otherwise **create a local account** from the provider data (landing in "
+"pending review when `register_review` is on — it still gets a session and"
+" can sign in, it just cannot upload) and create its default album."
 
-#: ../../extend/provider.md:70
+#: ../../extend/provider.md:78
 msgid "最小可用示例"
 msgstr "Minimal working example"
 
-#: ../../extend/provider.md:188
+#: ../../extend/provider.md:197
 msgid ""
 "Provider 拿到的 `config` 只有后台钩子页保存的键（`hooks_config[<hook>]`）， "
 "不像存储驱动那样有「每个后端一份配置」。需要多套凭据就接入多个 Provider 包 （一个站点通常只配一个）。"
@@ -311,26 +318,26 @@ msgstr ""
 " no per-backend config. To support several credential sets, ship several "
 "provider packages (a site normally configures just one)."
 
-#: ../../extend/provider.md:192
+#: ../../extend/provider.md:201
 msgid "现有实现参考"
 msgstr "Existing reference implementation"
 
-#: ../../extend/provider.md:194
+#: ../../extend/provider.md:203
 msgid ""
-"内置 `server/sapic/hooks/oidc.py`：走 OIDC discovery 文档， "
-"`oidc_authorize_url` 从 `/.well-known/openid-configuration` 取授权端点， "
-"`oidc_exchange` 用 `id_token` / userinfo 取 claims，并带 5 分钟 discovery 缓存。"
+"内置 `server/sapic/hooks/oidc.py`：走 OIDC discovery 文档， `oidc_authorize_url`"
+" 从 `/.well-known/openid-configuration` 取授权端点， `oidc_exchange` 用 "
+"`id_token` / userinfo 取 claims，并带 5 分钟 discovery 缓存。"
 msgstr ""
-"The built-in `server/sapic/hooks/oidc.py`: it reads the OIDC "
-"discovery document, `oidc_authorize_url` takes the authorization endpoint"
-" from `/.well-known/openid-configuration`, and `oidc_exchange` pulls "
-"claims from the `id_token` / userinfo, with a 5-minute discovery cache."
+"The built-in `server/sapic/hooks/oidc.py`: it reads the OIDC discovery "
+"document, `oidc_authorize_url` takes the authorization endpoint from "
+"`/.well-known/openid-configuration`, and `oidc_exchange` pulls claims "
+"from the `id_token` / userinfo, with a 5-minute discovery cache."
 
-#: ../../extend/provider.md:198
+#: ../../extend/provider.md:207
 msgid "已知限制"
 msgstr "Known limitations"
 
-#: ../../extend/provider.md:200
+#: ../../extend/provider.md:209
 msgid ""
 "本地账号目前只保存**一组** `(oidc_issuer, oidc_subject)`。同时接入多个 Provider 时， "
 "同一个账号只能绑定其中一个；再绑另一个会覆盖旧的（旧的登录方式随即失效）。 多身份并存需要单独的身份表，属于后续工作。"
@@ -341,7 +348,7 @@ msgstr ""
 "working. Concurrent identities need a separate identity table and are "
 "future work."
 
-#: ../../extend/provider.md:203
+#: ../../extend/provider.md:212
 msgid ""
 "契约基于「授权码 + 服务端换 token」，不支持隐式流或纯前端 token 流程； 需要那样做的 Provider "
 "应在钩子里自行完成，只把最终身份交给核心。"

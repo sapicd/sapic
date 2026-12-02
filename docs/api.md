@@ -46,7 +46,7 @@ Insomnia）。两者都支持 `?lang=zh|en`（页面右上角可切换）；不�
 可在后台「站点设置 → 系统」的「API 限速」调整，`0` 表示关闭。超限返回 `429`、
 `code` 为 `RATE_LIMITED`，并带 `Retry-After`（秒）响应头；`GET /api/v2/health` 不计数。
 
-`/raw/<sha>` 是另一档独立的预算（`raw_rate_limit`，默认 600 次 / 分钟，`0` 关闭），
+`/raw/<sha>` 是另一档独立的预算（`raw_rate_limit`，默认 100 次 / 分钟，`0` 关闭），
 同样按客户端计数、同样返回 `429` + `Retry-After`：图片量级远大于接口调用，混在一起
 会让一次翻相册把 API 额度用光。计数器保存在进程内，多 worker 部署时每个 worker 各自计数。
 

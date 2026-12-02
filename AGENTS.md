@@ -303,17 +303,18 @@ ShareX 等的逐项配置见 `docs/usage.md`。**不要再为老客户端补第�
 - `upload_count_limit` 是**单次批次**限制，只由前端上传控件强制；后端每次请求只有一个文件，不做（也无从做）该校验。要服务端配额应另立「每日/每小时次数」这类语义
 - 全局 API 限速是 `api_rate_limit`（默认 120 次/分钟/客户端，`0` 关闭），实现在 `libs/ratelimit.py`：
   已登录按用户、匿名按 IP，进程内固定窗口，多 worker 各自计数；`/api/v2/health` 不计数。
-  `/raw/` 有**独立**的一档 `raw_rate_limit`（默认 600，`0` 关闭），同一个 `RateLimiter` 换
+  `/raw/` 有**独立**的一档 `raw_rate_limit`（默认 100，`0` 关闭），同一个 `RateLimiter` 换
   `setting=` 实现，互不占用额度。改限额由 `views/settings.py` 调 `forget_rate_limit(reset=True)`
   让当前 worker 立即生效（两个 limiter 一起清）
-- 对外链接与 `/raw` 的访问控制：`link_mode`（默认 `raw`，**所有**图片都给 `/raw/<sha>`；
-  `direct` 才给存储直链）、`raw_ip_mode` + `raw_ip_list`（`libs/access.py`，`allow` / `deny`，
-  支持 IPv4/IPv6/CIDR，**列表为空时规则不生效**以免误锁全站）、`hotlink_allow_empty`
-  （站点级开关；用户只维护 `hotlink_allow_hosts` 白名单）。`/raw` 的 302 分支必须
-  `Cache-Control: no-store`，否则防盗链与副本变更会被缓存冻结。解析结果缓存 30 秒
-  （`libs/cache.py`，配 `sapic_redis_url` 时跨 worker 共享，未配置/连不上自动降级进程内；
-  删图、改可见性、增删改后端时主动失效）。IP 规则看 `request.remote_addr`，反代部署要开
-  `sapic_proxyfix`
+- 对外链接与访问控制：`link_mode`（默认 `raw`，**所有**图片都给 `/raw/<sha>`；`direct` 才给
+  存储直链）、`ip_access_mode` + `ip_access_list`（`libs/access.py`，`allow` / `deny`，覆盖
+  所有页面、API 与 `/raw`，支持 IPv4/IPv6/CIDR，**列表为空时规则不生效**，环回地址
+  `127.0.0.0/8` 与 `::1` 始终放行）、`ua_control_enabled` / `ua_allow_empty` /
+  `ua_block_keywords`（默认开启 User-Agent 过滤）、`hotlink_allow_empty`（站点级开关；用户只维护
+  `hotlink_allow_hosts` 白名单）。`/raw` 的 302 分支必须 `Cache-Control: no-store`，否则防盗链与
+  副本变更会被缓存冻结。解析结果缓存 30 秒（`libs/cache.py`，配 `sapic_redis_url` 时跨 worker
+  共享，未配置/连不上自动降级进程内；删图、改可见性、增删改后端时主动失效）。IP 规则看
+  `request.remote_addr`，反代部署要开 `sapic_proxyfix`
 - 后台通过 `GET/PUT /api/v2/settings` 管理（仅管理员），可写键白名单与类型校验在 `views/settings.py`
 - 前台展示字段由公开接口 `GET /api/v2/site` 输出，前端在 `stores/site.js` 消费
 - 全站公告 `site_announcement` 走**微型纯文本语法**（`**加粗**` / `[文字](https://链接)` / 空行分段），
