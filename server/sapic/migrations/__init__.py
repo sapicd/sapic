@@ -449,12 +449,16 @@ def _v022_drop_foreign_keys() -> None:
     harder. The ORM models now declare ``constraints=[]`` so new tables are
     constraint-free; this migration removes the constraints already on disk.
     """
-    rows = db.execute_sql(
-        "SELECT tc.table_name, tc.constraint_name "
-        "FROM information_schema.table_constraints tc "
-        "WHERE tc.constraint_type = 'FOREIGN KEY' "
-        "AND tc.table_schema = current_schema()"
-    ).fetchall()
+    try:
+        rows = db.execute_sql(
+            "SELECT tc.table_name, tc.constraint_name "
+            "FROM information_schema.table_constraints tc "
+            "WHERE tc.constraint_type = 'FOREIGN KEY' "
+            "AND tc.table_schema = current_schema()"
+        ).fetchall()
+    except Exception:
+        #: SQLite has no information_schema; no FK constraints to drop.
+        return
     for table, constraint in rows:
         try:
             db.execute_sql(
