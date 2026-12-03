@@ -21,6 +21,7 @@ def register_blueprints(app) -> None:
     from .health import bp as health_bp
     from .hooks import bp as hooks_bp
     from .images import bp as images_bp
+    from .overview import bp as overview_bp
     from .plaza import bp as plaza_bp
     from .public import bp as public_bp
     from .review import bp as review_bp
@@ -40,6 +41,7 @@ def register_blueprints(app) -> None:
         images_bp,
         albums_bp,
         plaza_bp,
+        overview_bp,
         review_bp,
         settings_bp,
         backends_bp,

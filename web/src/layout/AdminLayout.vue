@@ -10,6 +10,7 @@ const route = useRoute()
 
 //: 后台所有页面挂在这个壳里，侧栏互相切换，避免入口分散在多处菜单里。
 const items = computed(() => [
+  { name: 'admin-overview', label: t('admin.overview'), icon: 'DataAnalysis' },
   { name: 'admin', label: t('admin.site'), icon: 'Setting' },
   { name: 'admin-hooks', label: t('admin.hooks'), icon: 'Connection' },
   { name: 'admin-backends', label: t('admin.backends'), icon: 'FolderOpened' },
@@ -18,8 +19,8 @@ const items = computed(() => [
   { name: 'admin-review', label: t('admin.review'), icon: 'PictureFilled' },
 ])
 
-//: ``/admin`` 上的默认子路由没有命名，按「站点设置」高亮。
-const activeName = computed(() => String(route.name || 'admin'))
+//: ``/admin`` 上的默认子路由没有命名，按「概览」高亮。
+const activeName = computed(() => String(route.name || 'admin-overview'))
 
 //: 版本检测只服务后台：进后台拉一次，未启用或网络失败都静默，不打扰管理员。
 const version = ref(null)

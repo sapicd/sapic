@@ -45,8 +45,8 @@ const routes = [
     meta: { requiresAuth: true, title: 'settings.title' },
   },
   {
-    //: 后台是一个壳：侧栏在四个页面间切换，URL 各自独立。
-    //: ``/admin`` 直接渲染站点设置（不做重定向），未授权访问由守卫改写成 404，
+    //: 后台是一个壳：侧栏在页面间切换，URL 各自独立。
+    //: ``/admin`` 默认进入概览页（不做重定向），未授权访问由守卫改写成 404，
     //: 这样地址栏不会有任何跳转痕迹；``/admin/setting`` 保留为规范地址。
     path: '/admin',
     component: () => import('@/layout/AdminLayout.vue'),
@@ -54,8 +54,14 @@ const routes = [
     children: [
       {
         path: '',
-        component: () => import('@/views/AdminView.vue'),
-        meta: { title: 'admin.site' },
+        component: () => import('@/views/AdminOverviewView.vue'),
+        meta: { title: 'adminOverview.title' },
+      },
+      {
+        path: 'overview',
+        name: 'admin-overview',
+        component: () => import('@/views/AdminOverviewView.vue'),
+        meta: { title: 'adminOverview.title' },
       },
       {
         path: 'setting',

@@ -122,7 +122,7 @@ async function onCommand(command) {
 
             <router-link
               v-if="session.isAdmin"
-              :to="{ name: 'admin' }"
+              :to="{ name: 'admin-overview' }"
               class="app-nav__item"
               :class="{ 'is-active': adminActive }"
             >
@@ -243,7 +243,7 @@ async function onCommand(command) {
 
         <router-link
           v-if="session.isAdmin"
-          :to="{ name: 'admin' }"
+          :to="{ name: 'admin-overview' }"
           class="app-nav__item"
           :class="{ 'is-active': adminActive }"
           @click="navOpen = false"

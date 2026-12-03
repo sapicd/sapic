@@ -175,3 +175,20 @@ def paginate_page(
         "page_size": page_size,
         "has_more": page * page_size < total,
     }
+
+
+def get_client_ip() -> str:
+    """Return the best-effort client IP, even when ProxyFix is imperfect.
+
+    Prefers the leftmost ``X-Forwarded-For`` entry (the original client),
+    then ``X-Real-IP``, and finally the direct ``request.remote_addr``.
+    This mirrors the pattern used in other K8s / Traefik deployments where
+    ``ProxyFix(x_for=1)`` alone may not always resolve to the real client.
+    """
+    forwarded = request.headers.get("X-Forwarded-For", "")
+    if forwarded:
+        return forwarded.split(",")[0].strip()
+    real_ip = request.headers.get("X-Real-IP", "")
+    if real_ip:
+        return real_ip.strip()
+    return request.remote_addr or "-"
