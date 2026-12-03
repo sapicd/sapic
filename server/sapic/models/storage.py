@@ -55,7 +55,7 @@ class StorageBackend(BaseModel):
     config = JSONTextField(null=True)
     scope = CharField(max_length=16, default=SCOPE_SYSTEM)
     owner = ForeignKeyField(
-        User, backref="storage_backends", column_name="owner_id", null=True
+        User, backref="storage_backends", column_name="owner_id", null=True, constraints=[]
     )
     #: ``public``: the driver's URL is world-readable (bucket ACL + CDN), so public
     #: images link straight to it. ``private``: the bucket rejects anonymous reads,
@@ -77,9 +77,9 @@ class UserBackend(BaseModel):
     """Which global backends a user may use, and their personal ordering."""
 
     id = AutoField()
-    user = ForeignKeyField(User, backref="user_backends", column_name="user_id")
+    user = ForeignKeyField(User, backref="user_backends", column_name="user_id", constraints=[])
     backend = ForeignKeyField(
-        StorageBackend, backref="user_grants", column_name="backend_id"
+        StorageBackend, backref="user_grants", column_name="backend_id", constraints=[]
     )
     priority = IntegerField(default=100)
     enabled = BooleanField(default=True)
@@ -95,10 +95,10 @@ class ImageBackend(BaseModel):
 
     id = AutoField()
     image = ForeignKeyField(
-        Image, backref="replicas", column_name="image_id"
+        Image, backref="replicas", column_name="image_id", constraints=[]
     )
     backend = ForeignKeyField(
-        StorageBackend, backref="replicas", column_name="backend_id"
+        StorageBackend, backref="replicas", column_name="backend_id", constraints=[]
     )
     object_key = CharField(max_length=512, default="")
     #: Original URL returned by the driver, used by redirect mode only.
@@ -129,10 +129,10 @@ class MigrationJob(BaseModel):
 
     id = AutoField()
     source = ForeignKeyField(
-        StorageBackend, backref="outgoing_migrations", column_name="source_id"
+        StorageBackend, backref="outgoing_migrations", column_name="source_id", constraints=[]
     )
     target = ForeignKeyField(
-        StorageBackend, backref="incoming_migrations", column_name="target_id"
+        StorageBackend, backref="incoming_migrations", column_name="target_id", constraints=[]
     )
     delete_source = BooleanField(default=False)
     status = CharField(max_length=16, default=MIGRATION_PENDING)

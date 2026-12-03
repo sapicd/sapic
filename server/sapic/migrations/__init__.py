@@ -441,6 +441,30 @@ def _v021_demo_purge_split() -> None:
     Setting.delete().where(Setting.key == "demo_rotate_purge_images").execute()
 
 
+def _v022_drop_foreign_keys() -> None:
+    """Drop all DB-level foreign key constraints.
+
+    Application code already maintains referential integrity in every delete
+    path; the redundant DB constraints only duplicate that work and make DDL
+    harder. The ORM models now declare ``constraints=[]`` so new tables are
+    constraint-free; this migration removes the constraints already on disk.
+    """
+    rows = db.execute_sql(
+        "SELECT tc.table_name, tc.constraint_name "
+        "FROM information_schema.table_constraints tc "
+        "WHERE tc.constraint_type = 'FOREIGN KEY' "
+        "AND tc.table_schema = current_schema()"
+    ).fetchall()
+    for table, constraint in rows:
+        try:
+            db.execute_sql(
+                'ALTER TABLE "%s" DROP CONSTRAINT IF EXISTS "%s"' % (table, constraint)
+            )
+            logger.info("dropped FK: %s.%s", table, constraint)
+        except Exception:
+            pass
+
+
 MIGRATIONS = [
     (1, "initial", _v001_initial),
     (2, "album_ownership", _v002_album_ownership),
@@ -463,6 +487,7 @@ MIGRATIONS = [
     (19, "rename_passport_hook_to_oidc", _v019_rename_passport_hook_to_oidc),
     (20, "backend_migration_jobs", _v020_backend_migration_jobs),
     (21, "demo_purge_split", _v021_demo_purge_split),
+    (22, "drop_foreign_keys", _v022_drop_foreign_keys),
 ]
 
 

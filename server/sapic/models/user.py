@@ -60,7 +60,7 @@ class User(BaseModel):
 
 class UserSetting(BaseModel):
     id = AutoField()
-    user = ForeignKeyField(User, backref="settings", column_name="user_id")
+    user = ForeignKeyField(User, backref="settings", column_name="user_id", constraints=[])
     key = CharField(max_length=64)
     value = JSONTextField(null=True)
     updated_at = IntegerField(default=now)

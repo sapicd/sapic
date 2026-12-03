@@ -26,12 +26,12 @@ class UploadTicket(BaseModel):
 
     id = AutoField()
     token_hash = CharField(max_length=64, unique=True)
-    owner = ForeignKeyField(User, backref="upload_tickets", column_name="owner_id")
+    owner = ForeignKeyField(User, backref="upload_tickets", column_name="owner_id", constraints=[])
     album = ForeignKeyField(
-        Album, backref="upload_tickets", column_name="album_id", null=True
+        Album, backref="upload_tickets", column_name="album_id", null=True, constraints=[]
     )
     backend = ForeignKeyField(
-        StorageBackend, backref="upload_tickets", column_name="backend_id", null=True
+        StorageBackend, backref="upload_tickets", column_name="backend_id", null=True, constraints=[]
     )
     #: Optional browser origin allow-list (comma separated).
     origin = CharField(max_length=255, default="")
@@ -54,7 +54,7 @@ class ApiToken(BaseModel):
     """Long-lived token for API clients (PicGo, uPic, CLI)."""
 
     id = AutoField()
-    owner = ForeignKeyField(User, backref="api_tokens", column_name="owner_id")
+    owner = ForeignKeyField(User, backref="api_tokens", column_name="owner_id", constraints=[])
     name = CharField(max_length=64, default="")
     token_hash = CharField(max_length=64, unique=True)
     #: First characters of the token, shown in the UI for identification.
@@ -64,7 +64,7 @@ class ApiToken(BaseModel):
     #: NULL means "follow the owner's default album"; a deleted album also
     #: falls back there, so the column is only a preference, never a hard link.
     album = ForeignKeyField(
-        Album, backref="api_tokens", column_name="album_id", null=True
+        Album, backref="api_tokens", column_name="album_id", null=True, constraints=[]
     )
     expires_at = IntegerField(null=True)
     last_used_at = IntegerField(null=True)

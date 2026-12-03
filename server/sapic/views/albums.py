@@ -10,7 +10,7 @@ from ..basis.errors import ApiError, ErrorCode
 from ..libs.auth import login_required
 from ..libs.images import album_image_count
 from ..libs.users import normalize_username
-from ..models import Album, AlbumShare, ApiToken, Image, User
+from ..models import Album, AlbumShare, ApiToken, Image, UploadTicket, User
 from ..models.base import now
 from ..models.image import live_condition
 from ..models.share import PERMISSION_READ, PERMISSION_WRITE
@@ -206,6 +206,14 @@ def delete_album(album_id: int):
             ErrorCode.CONFLICT,
             409,
         )
+    #: 过期或已删除的图片仍可能保留外键引用，先解除这些引用。
+    Image.update(album=None).where(
+        (Image.album == album) & ~live_condition()
+    ).execute()
+    #: 上传票据里的相册只是默认目标偏好，解除引用即可。
+    UploadTicket.update(album=None).where(
+        UploadTicket.album == album
+    ).execute()
     AlbumShare.delete().where(AlbumShare.album == album).execute()
     #: 令牌的「默认相册」只是偏好，相册没了就让它回落到用户的默认相册，
     #: 不要留下指向空号的 album_id。

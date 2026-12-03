@@ -23,7 +23,14 @@ from peewee import IntegrityError
 
 from ..basis.db import db
 from ..basis.errors import ApiError, ErrorCode
-from ..models import Image, ImageBackend, MigrationJob, StorageBackend, UserBackend
+from ..models import (
+    Image,
+    ImageBackend,
+    MigrationJob,
+    StorageBackend,
+    UploadTicket,
+    UserBackend,
+)
 from ..models.base import now
 from ..models.image import STATUS_ENABLED, is_expired
 from ..models.storage import (
@@ -335,13 +342,10 @@ def list_backend_rows() -> list[StorageBackend]:
 
 
 def _replica_count(row: StorageBackend) -> int:
-    """Only healthy replicas hold data, so failed/storing rows do not count."""
+    """Every replica row, regardless of state — all hold a foreign key."""
     return (
         ImageBackend.select()
-        .where(
-            (ImageBackend.backend == row)
-            & (ImageBackend.state == STATE_OK)  # noqa: E712
-        )
+        .where(ImageBackend.backend == row)
         .count()
     )
 
@@ -469,6 +473,23 @@ def _guard_replicas(row: StorageBackend) -> None:
         )
 
 
+def _guard_migrations(row: StorageBackend) -> None:
+    """Refuse to delete a backend that has pending or running migrations."""
+    count = (
+        MigrationJob.select()
+        .where(
+            (MigrationJob.source == row) | (MigrationJob.target == row)
+        )
+        .count()
+    )
+    if count:
+        raise ApiError(
+            "backend has %d migration jobs; cancel or wait for them first" % count,
+            ErrorCode.CONFLICT,
+            409,
+        )
+
+
 def _guard_last_enabled(row: StorageBackend) -> None:
     """Keep one writable target; removing it entirely means deleting the row."""
     if row.enabled and not _other_enabled(row):
@@ -579,9 +600,18 @@ def delete_backend(row: StorageBackend) -> None:
     A user row never changes the hook state: other users may rely on it.
     """
     _guard_replicas(row)
+    _guard_migrations(row)
     hook_name = row.hook_name
     is_system = row.scope in SYSTEM_SCOPES
+    #: 解除所有指向此后端的行引用——票据默认后端、用户授权、迁徙队列。
+    UploadTicket.update(backend=None).where(
+        UploadTicket.backend == row
+    ).execute()
     UserBackend.delete().where(UserBackend.backend == row).execute()
+    #: 迁徙任务引用的后端若被删，任务本身也失去意义。
+    MigrationJob.delete().where(
+        (MigrationJob.source == row) | (MigrationJob.target == row)
+    ).execute()
     row.delete_instance()
 
     if not is_system:

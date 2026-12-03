@@ -143,7 +143,7 @@ async function remove() {
   try {
     await api.del(`/images/${route.params.sha}`)
     ElMessage.success(t('common.deleted'))
-    router.push({ name: 'images' })
+    router.back()
   } catch (error) {
     ElMessage.error(errorMessage(error, t('images.deleteFailed')))
   }
@@ -220,7 +220,7 @@ onMounted(load)
       </div>
       <div class="detail-actions">
         <el-button :disabled="!image" @click="copy">{{ t('common.copyLink') }}</el-button>
-        <el-button @click="router.push({ name: 'images' })">
+        <el-button @click="router.back()">
           {{ t('detail.backToList') }}
         </el-button>
       </div>

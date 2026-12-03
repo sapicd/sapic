@@ -33,7 +33,7 @@ class Album(BaseModel):
     id = AutoField()
     #: NULL for the system album that holds anonymous uploads.
     owner = ForeignKeyField(
-        User, backref="albums", column_name="owner_id", null=True
+        User, backref="albums", column_name="owner_id", null=True, constraints=[]
     )
     name = CharField(max_length=100)
     visibility = CharField(max_length=16, default=VISIBILITY_PRIVATE)

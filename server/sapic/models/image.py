@@ -38,10 +38,10 @@ class Image(BaseModel):
     sha = CharField(max_length=64, unique=True)
     #: NULL for anonymous uploads.
     owner = ForeignKeyField(
-        User, backref="images", column_name="owner_id", null=True
+        User, backref="images", column_name="owner_id", null=True, constraints=[]
     )
     album = ForeignKeyField(
-        Album, backref="images", column_name="album_id", null=True
+        Album, backref="images", column_name="album_id", null=True, constraints=[]
     )
     filename = CharField(max_length=255)
     title = CharField(max_length=255, default="")

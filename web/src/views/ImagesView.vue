@@ -67,6 +67,26 @@ function albumFromQuery() {
   return Number.isInteger(value) && value > 0 ? value : null
 }
 
+//: 页码也走 URL，这样从详情页返回时能回到之前的位置。
+function pageFromQuery() {
+  const raw = Array.isArray(route.query.page)
+    ? route.query.page[0]
+    : route.query.page
+  const value = Number(raw)
+  return Number.isInteger(value) && value > 0 ? value : null
+}
+
+//: 将当前页码写回 URL，第 1 页不写以免污染链接。
+function syncPageToUrl() {
+  const query = { ...route.query }
+  if (page.value > 1) {
+    query.page = String(page.value)
+  } else {
+    delete query.page
+  }
+  router.replace({ name: 'images', query })
+}
+
 async function loadAlbums() {
   if (!session.authenticated) return
   try {
@@ -98,6 +118,7 @@ async function load(target = page.value) {
     items.value = data?.items || []
     total.value = Number(data?.total || 0)
     page.value = Number(data?.page || target)
+    syncPageToUrl()
   } catch (error) {
     if (seq !== requestSeq) return
     ElMessage.error(errorMessage(error, t('images.loadFailed')))
@@ -175,6 +196,7 @@ function onKeydown(event) {
 
 function selectAlbum(value) {
   const query = { ...route.query }
+  delete query.page
   if (value) query.album = String(value)
   else delete query.album
   router.replace({ name: 'images', query })
@@ -379,8 +401,10 @@ function absolute(url) {
 onMounted(async () => {
   window.addEventListener('keydown', onKeydown)
   albumId.value = albumFromQuery()
+  const queryPage = pageFromQuery()
+  if (queryPage) page.value = queryPage
   await loadAlbums()
-  await load(1)
+  await load(page.value)
 })
 
 onBeforeUnmount(() => {
