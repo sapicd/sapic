@@ -12,8 +12,10 @@ from ..libs.access import clean_mode, validate_ip_list
 from ..libs.auth import admin_required
 from ..libs.mail import SMTP_DEFAULTS, mail_ready, send_test_mail
 from ..libs.ratelimit import forget_rate_limit
-from ..libs.settings import DEFAULTS, get_setting, set_setting
-from ..libs.users import normalize_username, validate_password
+from ..libs.settings import DEFAULTS, UPLOAD_FILENAME_MODES, get_setting, set_setting
+from ..libs.users import normalize_labels, normalize_username, validate_password
+from ..models import StorageBackend
+from ..models.storage import SYSTEM_SCOPES
 from ..utils.common import parse_proxy_url
 from ..utils.web import ok
 
@@ -91,6 +93,7 @@ _BOOL_KEYS = {
 #: Enum settings and their accepted values.
 _ENUM_KEYS = {
     "link_mode": ("raw", "direct"),
+    "upload_filename_mode": UPLOAD_FILENAME_MODES,
 }
 
 _FLOAT_KEYS = {"site_background_opacity": (0.0, 1.0)}
@@ -103,7 +106,13 @@ EDITABLE_KEYS = sorted(
     | set(_FLOAT_KEYS)
     | set(_ENUM_KEYS)
     #: 密码不走 _STR_KEYS（掩码回传语义），但后台表单按这份白名单提交，漏掉就永远存不上。
-    | {"ip_access_mode", "ip_access_list", "smtp", "demo_rotate_password"}
+    | {
+        "ip_access_mode",
+        "ip_access_list",
+        "smtp",
+        "demo_rotate_password",
+        "label_backend_map",
+    }
 )
 
 
@@ -177,8 +186,42 @@ def _clean_smtp(value) -> dict:
     }
 
 
+#: 标签分流规则条数上限，避免后台表单被塞入超大对象。
+MAX_LABEL_BACKEND_RULES = 64
+
+
+def _clean_label_backend_map(value) -> dict:
+    """Validate the ``tag -> backend id`` routing table.
+
+    Only the row's existence and scope are checked here: a backend may be
+    disabled (or its hook removed) later, and uploads must fail loudly at
+    that point instead of silently falling back to the default backend.
+    """
+    if not isinstance(value, dict):
+        raise ApiError("label_backend_map must be an object", ErrorCode.PARAM_ERROR)
+    if len(value) > MAX_LABEL_BACKEND_RULES:
+        raise ApiError("too many label backend rules", ErrorCode.PARAM_ERROR)
+    cleaned = {}
+    for raw_label, raw_id in value.items():
+        if not isinstance(raw_label, str):
+            raise ApiError("invalid label", ErrorCode.PARAM_ERROR)
+        label = normalize_labels([raw_label])[0]
+        if label in cleaned:
+            raise ApiError("duplicate label: %s" % label, ErrorCode.PARAM_ERROR)
+        if isinstance(raw_id, bool) or not isinstance(raw_id, int) or raw_id <= 0:
+            raise ApiError("invalid backend id: %s" % label, ErrorCode.PARAM_ERROR)
+        row = StorageBackend.get_or_none(StorageBackend.id == raw_id)
+        if row is None or row.scope not in SYSTEM_SCOPES:
+            raise ApiError("invalid backend: %s" % label, ErrorCode.PARAM_ERROR)
+        cleaned[label] = raw_id
+    return cleaned
+
+
 def _clean(key: str, value):
     """Validate one setting value, raising ``ApiError`` when out of contract."""
+    if key == "label_backend_map":
+        return _clean_label_backend_map(value)
+
     if key == "smtp":
         return _clean_smtp(value)
 

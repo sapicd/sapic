@@ -9,7 +9,7 @@ import logging
 import socket
 from contextlib import closing
 from datetime import datetime
-from hashlib import sha1
+from hashlib import sha1, sha256
 from http.client import HTTPConnection, HTTPException, HTTPSConnection
 from mimetypes import guess_type
 from os.path import splitext
@@ -49,7 +49,7 @@ from .albums import resolve_album, share_for
 from .cache import invalidate_raw
 from .hook import get_hook_manager
 from .media import image_size, strip_metadata
-from .settings import get_setting
+from .settings import UPLOAD_FILENAME_MODES, get_setting
 from .storage import (
     delete_object,
     driver_backend,
@@ -140,6 +140,30 @@ def upload_path_for(owner) -> str:
         today.month,
         today.day,
     )
+
+
+def object_name_for(filename: str, stream: bytes, sha: str) -> str:
+    """Build the stored object name of a new upload.
+
+    ``Image.filename`` keeps the user-facing original name (share templates,
+    downloads); only the object key changes, so switching modes never rewrites
+    existing replicas or published links.
+    """
+    stem, suffix = splitext(filename)
+    mode = str(get_setting("upload_filename_mode") or "").strip().lower()
+    if mode not in UPLOAD_FILENAME_MODES:
+        mode = "original"
+    if mode == "hash":
+        #: Hash the bytes that actually land in storage: metadata stripping and
+        #: stream hooks may have changed them, and drivers report the same digest.
+        stem = sha256(stream).hexdigest()[:32]
+    elif mode == "timestamp":
+        stem = "%s-%s" % (datetime.now().strftime("%Y%m%d%H%M%S"), uuid4().hex[:8])
+    else:
+        #: Same user, same day, same name: a short random suffix keeps the two
+        #: objects from overwriting each other.
+        stem = "%s-%s" % (stem, sha.rsplit(".", 1)[-1][:12])
+    return "%s%s" % (stem, suffix)
 
 
 def public_url(sha: str) -> str:
@@ -994,13 +1018,7 @@ def create_image(
     dimensions = image_size(stream, suffix)
 
     sha = make_sha(filename)
-    #: 同一用户同一天可能上传同名文件，key 里加一段 sha 片段避免互相覆盖。
-    object_stem, object_suffix = splitext(filename)
-    object_name = "%s-%s%s" % (
-        object_stem,
-        sha.rsplit(".", 1)[-1][:12],
-        object_suffix,
-    )
+    object_name = object_name_for(filename, stream, sha)
     upload_path = upload_path or upload_path_for(owner)
     backends = list_backends(owner)
     primary = backends[0]

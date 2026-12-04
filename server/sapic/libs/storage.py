@@ -342,10 +342,26 @@ def list_backend_rows() -> list[StorageBackend]:
 
 
 def _replica_count(row: StorageBackend) -> int:
-    """Every replica row, regardless of state — all hold a foreign key."""
+    """Every replica row attached to a backend, including failed ones."""
     return (
         ImageBackend.select()
         .where(ImageBackend.backend == row)
+        .count()
+    )
+
+
+def _held_replica_count(row: StorageBackend) -> int:
+    """Replica rows that may still own object bytes on this backend.
+
+    A failed write leaves a diagnostic row but no object; refusing to disable
+    or delete such a backend would trap admins behind an unusable driver.
+    """
+    return (
+        ImageBackend.select()
+        .where(
+            (ImageBackend.backend == row)
+            & (ImageBackend.state != STATE_FAILED)
+        )
         .count()
     )
 
@@ -461,12 +477,13 @@ def _other_enabled(row: StorageBackend) -> list[StorageBackend]:
 
 
 def _guard_replicas(row: StorageBackend) -> None:
-    """Refuse to drop the read path of existing replicas.
+    """Refuse to drop the read path of replicas that hold object bytes.
 
     Deleting (or disabling) a backend removes it from ``replicas_for``, so its
-    images would lose their data until the backend comes back.
+    images would lose their data until the backend comes back. Failed replicas
+    are diagnostic-only rows: they hold no bytes and are dropped with the row.
     """
-    replicas = _replica_count(row)
+    replicas = _held_replica_count(row)
     if replicas:
         raise ApiError(
             "backend still holds %d replicas" % replicas, ErrorCode.CONFLICT, 409
@@ -603,6 +620,10 @@ def delete_backend(row: StorageBackend) -> None:
     _guard_migrations(row)
     hook_name = row.hook_name
     is_system = row.scope in SYSTEM_SCOPES
+    #: 失败副本没有对象，后端行消失后这些记录既无法展示也无处重试。
+    ImageBackend.delete().where(
+        (ImageBackend.backend == row) & (ImageBackend.state == STATE_FAILED)
+    ).execute()
     #: 解除所有指向此后端的行引用——票据默认后端、用户授权、迁徙队列。
     UploadTicket.update(backend=None).where(
         UploadTicket.backend == row
@@ -644,11 +665,62 @@ def primary_backend_id() -> int | None:
     return None
 
 
+def _label_backend_target(user, drivers: set[str]) -> dict | None:
+    """Backend pinned by one of the user's tags, or ``None`` for the default.
+
+    Routing is deliberately strict: ambiguous or unavailable targets fail the
+    upload instead of quietly writing to the default backend.
+    """
+    if user is None:
+        return None
+    mapping = get_setting("label_backend_map") or {}
+    if not isinstance(mapping, dict) or not mapping:
+        return None
+    labels = {
+        item.strip().lower()
+        for item in (user.labels or [])
+        if isinstance(item, str)
+    }
+    hits = {
+        value
+        for label, value in mapping.items()
+        if label in labels
+        and isinstance(value, int)
+        and not isinstance(value, bool)
+    }
+    if not hits:
+        return None
+    if len(hits) > 1:
+        raise ApiError(
+            "conflicting storage backends for user tags",
+            ErrorCode.FORBIDDEN,
+            403,
+        )
+    row = StorageBackend.get_or_none(StorageBackend.id == hits.pop())
+    if (
+        row is None
+        or row.scope not in SYSTEM_SCOPES
+        or not row.enabled
+        or row.hook_name not in drivers
+    ):
+        raise ApiError(
+            "assigned storage backend is unavailable",
+            ErrorCode.SERVICE_UNAVAILABLE,
+            503,
+        )
+    return _as_dict(row)
+
+
 def list_backends(user=None) -> list[dict]:
     """Backends available to ``user`` ordered by effective priority."""
     sync_backends()
     #: 钩子被禁用后驱动不再被调用，这类后端行不能作为写入目标。
     drivers = {manifest["name"] for manifest in upload_drivers()}
+    #: 命中标签分流时只返回目标后端：单元素列表让 create_image 的
+    #: storage_replica 分支自然跳过，不会把对象补回默认后端。
+    target = _label_backend_target(user, drivers)
+    if target is not None:
+        return [target]
     rows = [
         row
         for row in StorageBackend.select()
@@ -859,6 +931,17 @@ def save_object(
 
 
 def delete_object(image, replica: ImageBackend) -> bool:
+    key = replica.object_key or ""
+    #: Content-hash names may put two images on one object of the same backend.
+    #: Only the last reference may remove the bytes; callers treat an earlier
+    #: skip as handled and just drop their own replica row.
+    if key and ImageBackend.select().where(
+        (ImageBackend.backend == replica.backend_id)
+        & (ImageBackend.object_key == key)
+        & (ImageBackend.image != replica.image_id)
+        & (ImageBackend.state == STATE_OK)
+    ).exists():
+        return True
     backend = replica.backend
     runtime = driver_backend(_as_dict(backend))
     result = {

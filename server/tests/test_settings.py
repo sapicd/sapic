@@ -117,6 +117,36 @@ def test_login_notice_is_editable_and_public(app, client):
     assert client.get("/api/v2/site").get_json()["data"]["login_notice"] == ""
 
 
+def test_upload_filename_mode_is_editable_and_validated(app, client):
+    csrf = register_and_login(client)
+    promote_admin(app)
+    headers = {"X-CSRF-Token": csrf}
+
+    payload = client.get("/api/v2/settings").get_json()["data"]
+    assert payload["items"]["upload_filename_mode"] == "original"
+    assert "upload_filename_mode" in payload["editable"]
+
+    updated = client.put(
+        "/api/v2/settings",
+        json={"upload_filename_mode": " HASH "},
+        headers=headers,
+    )
+    assert updated.status_code == 200, updated.get_json()
+    assert client.get("/api/v2/settings").get_json()["data"]["items"][
+        "upload_filename_mode"
+    ] == "hash"
+
+    bad = client.put(
+        "/api/v2/settings",
+        json={"upload_filename_mode": "uuid"},
+        headers=headers,
+    )
+    assert bad.status_code == 400
+    assert bad.get_json()["code"] == "PARAM_ERROR"
+    with app.app_context():
+        assert get_setting("upload_filename_mode") == "hash"
+
+
 def test_settings_reject_invalid_value(app, client):
     csrf = register_and_login(client)
     promote_admin(app)

@@ -29,12 +29,22 @@ const PAGE_SIZE_OPTIONS = [15, 30, 60, 90]
 
 const keyword = ref('')
 const statusFilter = ref('')
+const labelFilter = ref('')
+const labels = ref([])
 const users = ref([])
 const counts = ref({ total: 0, pending: 0 })
 const page = ref(1)
 const pageSize = ref(15)
 const total = ref(0)
 const loading = ref(false)
+const selected = ref([])
+
+//: 标签弹窗：单个用户打开时预填现有标签并用覆盖模式，批量默认追加。
+const labelDialog = ref(false)
+const labelTargets = ref([])
+const labelMode = ref('add')
+const labelDraft = ref([])
+const labelSaving = ref(false)
 
 const pendingHint = computed(() => counts.value.pending > 0 && counts.value.pending)
 
@@ -57,6 +67,7 @@ async function loadUsers(target = page.value) {
       query: {
         keyword: keyword.value,
         status: statusFilter.value,
+        label: labelFilter.value,
         page: target,
         page_size: pageSize.value,
       },
@@ -66,6 +77,9 @@ async function loadUsers(target = page.value) {
     total.value = Number(data?.total || 0)
     page.value = Number(data?.page || target)
     counts.value = data?.counts || counts.value
+    labels.value = data?.labels || labels.value
+    //: 表格不保留跨页选中，换数据后同步清空本地选中集合。
+    selected.value = []
   } catch (error) {
     if (seq !== requestSeq) return
     ElMessage.error(errorMessage(error, t('users.loadFailed')))
@@ -180,6 +194,40 @@ async function remove(user) {
   }
 }
 
+function onSelectionChange(rows) {
+  selected.value = rows
+}
+
+function openLabels(rows) {
+  if (!rows.length) return
+  labelTargets.value = rows
+  labelMode.value = rows.length === 1 ? 'replace' : 'add'
+  labelDraft.value = rows.length === 1 ? [...(rows[0].labels || [])] : []
+  labelDialog.value = true
+}
+
+async function confirmLabels() {
+  const ids = labelTargets.value.map((row) => row.id)
+  if (!ids.length) return
+  if (labelMode.value === 'remove' && !labelDraft.value.length) {
+    ElMessage.warning(t('users.labelRemoveRequired'))
+    return
+  }
+  labelSaving.value = true
+  try {
+    await api.post('/users/labels', {
+      json: { ids, mode: labelMode.value, labels: labelDraft.value },
+    })
+    labelDialog.value = false
+    await reload()
+    ElMessage.success(t('users.labelSaved'))
+  } catch (error) {
+    ElMessage.error(errorMessage(error, t('users.labelSaveFailed')))
+  } finally {
+    labelSaving.value = false
+  }
+}
+
 function search() {
   return loadUsers(1)
 }
@@ -217,6 +265,16 @@ onMounted(() => loadUsers(1))
                 :value="option.value"
               />
             </el-select>
+            <el-select
+              v-model="labelFilter"
+              size="small"
+              clearable
+              style="width: 140px"
+              :placeholder="t('users.labelsFilterAll')"
+              @change="search"
+            >
+              <el-option v-for="label in labels" :key="label" :label="label" :value="label" />
+            </el-select>
             <el-input
               v-model="keyword"
               size="small"
@@ -227,11 +285,25 @@ onMounted(() => loadUsers(1))
               @clear="search"
             />
             <el-button size="small" type="primary" @click="search">{{ t('common.search') }}</el-button>
+            <el-button
+              v-if="selected.length"
+              size="small"
+              type="success"
+              @click="openLabels(selected)"
+            >
+              {{ t('users.batchLabels', { n: selected.length }) }}
+            </el-button>
           </div>
         </div>
       </template>
 
-      <el-table v-loading="loading" :data="users" size="small">
+      <el-table
+        v-loading="loading"
+        :data="users"
+        size="small"
+        @selection-change="onSelectionChange"
+      >
+        <el-table-column type="selection" width="40" />
         <el-table-column :label="t('users.columnUser')" min-width="230">
           <template #default="{ row }">
             <div class="user-cell">
@@ -248,6 +320,23 @@ onMounted(() => loadUsers(1))
         </el-table-column>
         <el-table-column prop="email" :label="t('users.columnEmail')" min-width="170">
           <template #default="{ row }">{{ row.email || '-' }}</template>
+        </el-table-column>
+        <el-table-column :label="t('users.columnLabels')" min-width="150">
+          <template #default="{ row }">
+            <div class="user-labels">
+              <el-tag
+                v-for="label in row.labels || []"
+                :key="label"
+                size="small"
+                effect="plain"
+              >
+                {{ label }}
+              </el-tag>
+              <span v-if="!(row.labels || []).length" class="user-cell__nick">
+                {{ t('users.labelEmpty') }}
+              </span>
+            </div>
+          </template>
         </el-table-column>
         <el-table-column :label="t('users.columnStatus')" width="96">
           <template #default="{ row }">
@@ -276,8 +365,11 @@ onMounted(() => loadUsers(1))
         <el-table-column :label="t('users.columnRegisteredAt')" width="162">
           <template #default="{ row }">{{ formatTime(row.created_at) }}</template>
         </el-table-column>
-        <el-table-column :label="t('users.columnActions')" width="200" align="left">
+        <el-table-column :label="t('users.columnActions')" width="250" align="left">
           <template #default="{ row }">
+            <el-button link type="info" size="small" @click="openLabels([row])">
+              {{ t('users.manageLabels') }}
+            </el-button>
             <template v-if="!isSelf(row)">
               <template v-if="row.status === -1">
                 <el-button link type="success" size="small" @click="approve(row)">
@@ -359,5 +451,42 @@ onMounted(() => loadUsers(1))
         <el-button type="danger" @click="confirmReject">{{ t('users.confirmReject') }}</el-button>
       </template>
     </el-dialog>
+
+    <el-dialog v-model="labelDialog" :title="t('users.labelDialogTitle')" width="460px">
+      <p class="hint">{{ t('users.labelSelected', { n: labelTargets.length }) }}</p>
+      <el-radio-group v-model="labelMode" size="small">
+        <el-radio-button :value="'add'">{{ t('users.labelModeAdd') }}</el-radio-button>
+        <el-radio-button :value="'remove'">{{ t('users.labelModeRemove') }}</el-radio-button>
+        <el-radio-button :value="'replace'">{{ t('users.labelModeReplace') }}</el-radio-button>
+      </el-radio-group>
+      <el-select
+        v-model="labelDraft"
+        multiple
+        filterable
+        allow-create
+        default-first-option
+        style="width: 100%; margin-top: 12px"
+        :placeholder="t('users.labelPickerPlaceholder')"
+      >
+        <el-option v-for="label in labels" :key="label" :label="label" :value="label" />
+      </el-select>
+      <p class="hint" style="margin-top: 8px">
+        {{ labelMode === 'replace' ? t('users.labelReplaceHint') : t('users.labelFormatHint') }}
+      </p>
+      <template #footer>
+        <el-button @click="labelDialog = false">{{ t('common.cancel') }}</el-button>
+        <el-button type="primary" :loading="labelSaving" @click="confirmLabels">
+          {{ t('common.save') }}
+        </el-button>
+      </template>
+    </el-dialog>
   </div>
 </template>
+
+<style scoped>
+.user-labels {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+</style>

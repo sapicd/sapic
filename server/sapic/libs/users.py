@@ -48,6 +48,11 @@ USERNAME_RE = re.compile(r"^[a-zA-Z][0-9a-zA-Z_]{3,31}$")
 EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 MIN_PASSWORD_LENGTH = 6
 
+#: User tags are plain lower-case slugs; filtering compares them in Python,
+#: so hyphens and underscores are both safe on every database.
+LABEL_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,31}$")
+MAX_USER_LABELS = 16
+
 
 def normalize_username(username: str) -> str:
     """Usernames are stored lower-case so PostgreSQL and MySQL agree."""
@@ -71,6 +76,26 @@ def validate_password(password: str) -> str:
             ErrorCode.PARAM_ERROR,
         )
     return password
+
+
+def normalize_labels(raw) -> list[str]:
+    """Validate a list of user tags (lower-cased, de-duplicated, order kept)."""
+    if raw is None:
+        return []
+    if isinstance(raw, str) or not isinstance(raw, (list, tuple)):
+        raise ApiError("labels must be a list of strings", ErrorCode.PARAM_ERROR)
+    labels: list[str] = []
+    for item in raw:
+        if not isinstance(item, str):
+            raise ApiError("labels must be a list of strings", ErrorCode.PARAM_ERROR)
+        label = item.strip().lower()
+        if not LABEL_RE.match(label):
+            raise ApiError("invalid label: %s" % label, ErrorCode.PARAM_ERROR)
+        if label not in labels:
+            labels.append(label)
+    if len(labels) > MAX_USER_LABELS:
+        raise ApiError("too many labels", ErrorCode.PARAM_ERROR)
+    return labels
 
 
 def validate_email(email: str | None) -> str | None:
@@ -613,6 +638,7 @@ __all__ = [
     "authenticate",
     "change_password",
     "create_user",
+    "normalize_labels",
     "normalize_username",
     "notify_review",
     "purge_user",

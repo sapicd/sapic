@@ -234,3 +234,167 @@ def test_admin_rejects_invalid_updates(app, client, admin):
 
     missing = client.patch("/api/v2/users/9999", json={"status": 1}, headers=headers)
     assert missing.status_code == 404
+
+
+def labels_of(app, username):
+    with app.app_context():
+        return list(User.get(User.username == username).labels or [])
+
+
+def test_admin_sets_user_labels(app, client, admin):
+    register(app.test_client(), "bobby")
+    bobby = user_id(app, "bobby")
+    headers = {"X-CSRF-Token": admin}
+
+    response = client.patch(
+        "/api/v2/users/%d" % bobby,
+        json={"labels": ["VIP", "beta", "vip"]},
+        headers=headers,
+    )
+    assert response.status_code == 200
+    #: 仍然是 list，且大小写归一、去重、保留顺序。
+    assert response.get_json()["data"]["user"]["labels"] == ["vip", "beta"]
+    assert labels_of(app, "bobby") == ["vip", "beta"]
+
+    cleared = client.patch(
+        "/api/v2/users/%d" % bobby, json={"labels": []}, headers=headers
+    )
+    assert cleared.get_json()["data"]["user"]["labels"] == []
+    assert labels_of(app, "bobby") == []
+
+
+def test_admin_rejects_invalid_labels(app, client, admin):
+    register(app.test_client(), "bobby")
+    bobby = user_id(app, "bobby")
+    headers = {"X-CSRF-Token": admin}
+    payloads = (
+        {"labels": "vip"},
+        {"labels": ["bad tag"]},
+        {"labels": [1]},
+        {"labels": ["a" * 33]},
+        {"labels": ["tag%d" % i for i in range(17)]},
+    )
+    for payload in payloads:
+        response = client.patch(
+            "/api/v2/users/%d" % bobby, json=payload, headers=headers
+        )
+        assert response.status_code == 400, payload
+    assert labels_of(app, "bobby") == []
+
+
+def test_admin_bulk_labels(app, client, admin):
+    for name in ("bobby", "cathy", "dave"):
+        register(app.test_client(), name)
+    ids = [user_id(app, name) for name in ("bobby", "cathy", "dave")]
+    headers = {"X-CSRF-Token": admin}
+    url = "/api/v2/users/labels"
+
+    added = client.post(
+        url, json={"ids": ids, "mode": "add", "labels": ["vip"]}, headers=headers
+    )
+    assert added.status_code == 200
+    assert added.get_json()["data"]["updated"] == 3
+    assert added.get_json()["data"]["labels"] == ["vip"]
+    #: 重复添加同一标签不产生重复，也不白白改动记录。
+    again = client.post(
+        url, json={"ids": ids, "mode": "add", "labels": ["vip"]}, headers=headers
+    )
+    assert again.get_json()["data"]["updated"] == 0
+    assert labels_of(app, "bobby") == ["vip"]
+
+    client.patch(
+        "/api/v2/users/%d" % ids[0],
+        json={"labels": ["vip", "beta"]},
+        headers=headers,
+    )
+    removed = client.post(
+        url, json={"ids": ids, "mode": "remove", "labels": ["vip"]}, headers=headers
+    )
+    assert removed.get_json()["data"]["updated"] == 3
+    assert labels_of(app, "bobby") == ["beta"]
+    assert labels_of(app, "cathy") == []
+
+    replaced = client.post(
+        url,
+        json={"ids": ids[:2], "mode": "replace", "labels": ["trial"]},
+        headers=headers,
+    )
+    assert replaced.get_json()["data"]["updated"] == 2
+    assert labels_of(app, "bobby") == ["trial"]
+    assert labels_of(app, "cathy") == ["trial"]
+    assert labels_of(app, "dave") == []
+
+    cleared = client.post(
+        url, json={"ids": ids[:2], "mode": "replace", "labels": []}, headers=headers
+    )
+    assert cleared.get_json()["data"]["updated"] == 2
+    assert labels_of(app, "bobby") == []
+
+
+def test_admin_bulk_labels_validation(app, client, admin):
+    register(app.test_client(), "bobby")
+    bobby = user_id(app, "bobby")
+    headers = {"X-CSRF-Token": admin}
+    url = "/api/v2/users/labels"
+    invalid = (
+        {},
+        {"ids": []},
+        {"ids": "1"},
+        {"ids": [True]},
+        {"ids": [bobby], "mode": "unknown"},
+        {"ids": [bobby], "labels": "vip"},
+        {"ids": [bobby], "labels": ["bad tag"]},
+        {"ids": list(range(1, 202))},
+    )
+    for payload in invalid:
+        response = client.post(url, json=payload, headers=headers)
+        assert response.status_code == 400, payload
+
+    #: 不存在的 id 被忽略，updated 只数真正变化的行。
+    response = client.post(
+        url,
+        json={"ids": [bobby, 9999], "mode": "add", "labels": ["vip"]},
+        headers=headers,
+    )
+    assert response.get_json()["data"]["updated"] == 1
+    assert labels_of(app, "bobby") == ["vip"]
+
+
+def test_bulk_labels_requires_admin(client):
+    csrf = register_and_login(client)
+    response = client.post(
+        "/api/v2/users/labels",
+        json={"ids": [1], "labels": ["vip"]},
+        headers={"X-CSRF-Token": csrf},
+    )
+    assert response.status_code == 403
+
+
+def test_admin_filters_users_by_label(app, client, admin):
+    for name in ("bobby", "cathy"):
+        register(app.test_client(), name)
+    ids = [user_id(app, name) for name in ("bobby", "cathy")]
+    headers = {"X-CSRF-Token": admin}
+    client.post(
+        "/api/v2/users/labels",
+        json={"ids": [ids[0]], "mode": "add", "labels": ["vip", "beta"]},
+        headers=headers,
+    )
+    client.post(
+        "/api/v2/users/labels",
+        json={"ids": [ids[1]], "mode": "add", "labels": ["vip2"]},
+        headers=headers,
+    )
+
+    data = client.get("/api/v2/users", query_string={"label": "vip"}).get_json()["data"]
+    assert [item["username"] for item in data["items"]] == ["bobby"]
+    assert data["labels"] == ["beta", "vip", "vip2"]
+    #: 带引号的 LIKE 不能把 vip 误匹配成 vip2 或 beta。
+    partial = client.get(
+        "/api/v2/users", query_string={"label": "bet"}
+    ).get_json()["data"]
+    assert partial["items"] == []
+    assert (
+        client.get("/api/v2/users", query_string={"label": "bad tag"}).status_code
+        == 400
+    )

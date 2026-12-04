@@ -89,7 +89,12 @@ def _my_payload() -> dict:
     enabled = user_backends_allowed()
     primary = None
     if enabled:
-        primary = next((item["id"] for item in list_backends(g.user)), None)
+        try:
+            primary = next((item["id"] for item in list_backends(g.user)), None)
+        except ApiError:
+            #: 标签分流冲突或目标后端不可用时上传会被拒绝；这个页面只展示
+            #: 自定义后端，不该因此整页报错。
+            primary = None
     return {
         "enabled": enabled,
         "limit": user_backend_limit(),

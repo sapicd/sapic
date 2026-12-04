@@ -2,7 +2,7 @@
 """User management API (admin only).
 
 The admin UI needs to review registrations, enable/disable accounts, grant the
-admin flag and remove accounts for good: listing, a single PATCH and DELETE.
+admin flag, manage user tags (singly or in bulk) and remove accounts for good.
 Deleting is the one destructive operation here -- ``purge_user`` takes the
 account's albums, images, replicas and tokens with it, so it is done in one
 transaction rather than as a table-row toggle.
@@ -12,10 +12,17 @@ from __future__ import annotations
 
 from flask import Blueprint, g, request
 
+from ..basis.db import db
 from ..basis.errors import ApiError, ErrorCode
 from ..libs.auth import admin_required
 from ..libs.images import user_image_counts
-from ..libs.users import notify_review, purge_user, serialize_user
+from ..libs.users import (
+    MAX_USER_LABELS,
+    normalize_labels,
+    notify_review,
+    purge_user,
+    serialize_user,
+)
 from ..models import User
 from ..models.base import now
 from ..models.user import (
@@ -30,6 +37,9 @@ bp = Blueprint("users", __name__)
 
 #: Every status a user row may carry.
 STATUSES = (STATUS_REJECTED, STATUS_PENDING, STATUS_DISABLED, STATUS_NORMAL)
+#: A bulk tag edit is capped so one request cannot rewrite the whole table.
+MAX_BATCH_USERS = 200
+LABEL_MODES = ("add", "remove", "replace")
 
 
 def _serializer(user: User) -> dict:
@@ -52,9 +62,28 @@ def _limit() -> int:
         raise ApiError("invalid limit", ErrorCode.PARAM_ERROR) from exc
 
 
+def _label_index() -> tuple[list[str], dict[str, list[int]]]:
+    """All tags in use, plus the user ids carrying each one.
+
+    Reading the JSON column in Python keeps filtering exact on SQLite, MySQL
+    and PostgreSQL alike (no JSON operators or LIKE escapes to disagree), and
+    one scan serves both the dropdown and the filter.
+    """
+    catalog: set[str] = set()
+    by_label: dict[str, list[int]] = {}
+    for row in User.select(User.id, User.labels):
+        for label in row.labels or []:
+            if not isinstance(label, str):
+                continue
+            catalog.add(label)
+            by_label.setdefault(label, []).append(row.id)
+    return sorted(catalog), by_label
+
+
 @bp.get("/users")
 @admin_required
 def list_users():
+    labels, by_label = _label_index()
     query = User.select()
 
     keyword = (request.args.get("keyword") or "").strip()
@@ -74,6 +103,13 @@ def list_users():
         if status not in STATUSES:
             raise ApiError("invalid status", ErrorCode.PARAM_ERROR)
         query = query.where(User.status == status)
+
+    raw_label = (request.args.get("label") or "").strip()
+    if raw_label:
+        label = normalize_labels([raw_label])[0]
+        #: An empty ``IN ()`` is invalid SQL, so use an impossible id when
+        #: nobody carries the requested tag.
+        query = query.where(User.id << (by_label.get(label) or [-1]))
 
     #: 页码模式给后台的页码器用（可以直接跳页）；不带 ``page`` 时仍走游标，
     #: 脚本与老的调用方不受影响。
@@ -100,6 +136,8 @@ def list_users():
         "total": User.select().count(),
         "pending": User.select().where(User.status == STATUS_PENDING).count(),
     }
+    #: 标签候选给筛选下拉和批量编辑弹窗用，免得管理员只能看到当前页的标签。
+    data["labels"] = labels
     return ok(data)
 
 
@@ -161,6 +199,10 @@ def update_user(user_id: int):
         user.is_admin = is_admin
         fields.append(User.is_admin)
 
+    if "labels" in data:
+        user.labels = normalize_labels(data.get("labels"))
+        fields.append(User.labels)
+
     if not fields:
         raise ApiError("nothing to update", ErrorCode.PARAM_ERROR)
 
@@ -172,6 +214,55 @@ def update_user(user_id: int):
         #: 投递失败由 send_mail 内部吞掉并记日志，审核结果照常返回。
         notify_review(user, user.status, reason)
     return ok({"user": _serializer(user)})
+
+
+@bp.post("/users/labels")
+@admin_required
+def update_labels():
+    """Add, remove or replace tags on several accounts in one transaction."""
+    data = request.get_json(silent=True) or {}
+    if not isinstance(data, dict):
+        raise ApiError("payload must be a JSON object", ErrorCode.PARAM_ERROR)
+
+    raw_ids = data.get("ids")
+    if not isinstance(raw_ids, list) or not raw_ids:
+        raise ApiError("ids must be a non-empty list", ErrorCode.PARAM_ERROR)
+    ids: list[int] = []
+    for raw in raw_ids:
+        #: bool is an int subclass, so exclude it before the type check.
+        if isinstance(raw, bool) or not isinstance(raw, int):
+            raise ApiError("invalid user id", ErrorCode.PARAM_ERROR)
+        if raw not in ids:
+            ids.append(raw)
+    if len(ids) > MAX_BATCH_USERS:
+        raise ApiError("too many users in one batch", ErrorCode.PARAM_ERROR)
+
+    mode = data.get("mode") or "add"
+    if mode not in LABEL_MODES:
+        raise ApiError("invalid mode", ErrorCode.PARAM_ERROR)
+    labels = normalize_labels(data.get("labels") or [])
+
+    updated = 0
+    with db.atomic():
+        for user in User.select().where(User.id << ids):
+            #: Legacy v1 rows may carry tags outside today's slug rules; keep
+            #: them on add/remove instead of re-validating the whole list.
+            current = [item for item in (user.labels or []) if isinstance(item, str)]
+            if mode == "replace":
+                merged = list(labels)
+            elif mode == "add":
+                merged = current + [item for item in labels if item not in current]
+            else:
+                merged = [item for item in current if item not in labels]
+            if len(merged) > MAX_USER_LABELS:
+                raise ApiError("too many labels", ErrorCode.PARAM_ERROR)
+            if merged == current:
+                continue
+            user.labels = merged
+            user.updated_at = now()
+            user.save(only=[User.labels, User.updated_at])
+            updated += 1
+    return ok({"updated": updated, "labels": _label_index()[0]})
 
 
 @bp.delete("/users/<int:user_id>")

@@ -418,12 +418,13 @@ msgstr "Upload"
 
 #: ../../config.md
 msgid ""
-"`allow_anonymous_upload`、`upload_notice`、`upload_allowed_ext`、`upload_image_max_size`、`upload_video_max_size`、`upload_count_limit`、`allow_video`、`upload_fetch_proxy`（URL"
+"`allow_anonymous_upload`、`upload_notice`、`upload_allowed_ext`、`upload_image_max_size`、`upload_video_max_size`、`upload_count_limit`、`upload_filename_mode`、`allow_video`、`upload_fetch_proxy`（URL"
 " 抓取代理，见下）"
 msgstr ""
 "`allow_anonymous_upload`, `upload_notice`, `upload_allowed_ext`, "
 "`upload_image_max_size`, `upload_video_max_size`, `upload_count_limit`, "
-"`allow_video`, `upload_fetch_proxy` (URL fetch proxy, see below)"
+"`upload_filename_mode`, `allow_video`, `upload_fetch_proxy` (URL fetch "
+"proxy, see below)"
 
 #: ../../config.md
 msgid "有效期"
@@ -438,10 +439,10 @@ msgid "存储"
 msgstr "Storage"
 
 #: ../../config.md
-msgid "`storage_replica`（多副本）、`allow_user_backends`、`user_backend_limit`"
+msgid "`storage_replica`（多副本）、`label_backend_map`（用户标签分流）、`allow_user_backends`、`user_backend_limit`"
 msgstr ""
-"`storage_replica` (multiple replicas), `allow_user_backends`, "
-"`user_backend_limit`"
+"`storage_replica` (multiple replicas), `label_backend_map` (tag-based routing), "
+"`allow_user_backends`, `user_backend_limit`"
 
 #: ../../config.md
 msgid "外链与访问控制"
@@ -562,6 +563,29 @@ msgstr ""
 "`upload_count_limit` is a **per-batch** limit on the front-end queue; the"
 " backend handles one file per request, so limiting e.g. uploads per day "
 "needs a different concept."
+
+#: ../../config.md:72
+msgid ""
+"`upload_filename_mode` 决定新上传对象的文件名：`original`（默认，原始文件名 + 随机短串）、 "
+"`hash`（最终落盘字节的 sha256 前 32 位，相同内容得到同一文件名）、`timestamp`（时间戳 + "
+"随机串）。 只影响之后的上传，已有图片、已发布的 `/raw/<sha>` 与详情页/下载用的原始文件名都不变； "
+"目录仍是 `{用户}/{Y}/{m}/{d}`。hash 模式下同一内容可能共用同一个对象，删到最后一个引用才会删文件。"
+msgstr ""
+"`upload_filename_mode` controls the filename of newly uploaded objects: "
+"`original` (default, original filename plus a short random suffix), `hash` "
+"(first 32 hex chars of the sha256 of the bytes actually stored, so identical "
+"content gets the same filename) and `timestamp` (timestamp plus a random "
+"string). It only affects later uploads: existing images, published "
+"`/raw/<sha>` links and the original filename used by detail pages and "
+"downloads stay unchanged, and the directory is still `{user}/{Y}/{m}/{d}`. "
+"Under `hash`, identical content may share one object, which is removed only "
+"when the last reference goes away."
+
+#: ../../config.md:76
+msgid "`label_backend_map`（`{标签: 后端 id}`）按标签指定新上传的后端，细节见「存储后端」扩展文档。"
+msgstr ""
+"`label_backend_map` (`{tag: backend id}`) assigns a backend to new uploads "
+"by user tag; see the storage backend guide for details."
 
 #: ../../config.md:72
 msgid "`image_expire_max_days` 一旦大于 0，就不允许再创建永久图片，未指定时按上限处理。"

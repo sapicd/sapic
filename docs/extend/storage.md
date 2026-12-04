@@ -24,7 +24,7 @@ def upimg_url(save_result, filename="", backend=None, expires=300) -> dict      
 
 | 参数 | 说明 |
 | --- | --- |
-| `filename` | 已清洗的目标文件名（含后缀，可能带 sha 片段），由核心生成 |
+| `filename` | 已清洗的目标文件名（含后缀，按站点文件名模式生成），由核心生成 |
 | `stream` | 文件内容 |
 | `upload_path` | 对象前缀（`{用户}/{Y}/{m}/{d}`），与 `filename` 拼成对象键 |
 | `backend` | 该次调用使用的后端配置：`{id, name, hook_name, config, visibility, priority}` |
@@ -58,7 +58,10 @@ def upimg_url(save_result, filename="", backend=None, expires=300) -> dict      
   按升序回退。
 3. 上传时数值最小的后端同步写，成功后才返回；其余启用后端由后台线程池异步补副本
    （`storage_replica` 关掉就只有单副本）。
-4. 删除图片、过期清理都会对每个副本调用 `upimg_delete`；后端仍持有副本时不允许删除该后端。
+4. 站点设置 `label_backend_map` 可以按用户标签覆盖这套优先级：命中的账号只写指定后端，
+   不补其它副本；命中多个不同后端、或目标后端被禁用 / 删除 / 驱动未启用时直接拒绝上传，
+   不回落默认后端。它只作用于新上传，读取仍按图片登记的副本回退。
+5. 删除图片、过期清理都会对每个副本调用 `upimg_delete`；后端仍持有副本时不允许删除该后端。
 
 配置表单字段来自 `hook_manifest()` 的 `config_schema`，`required: true` 没填时后台标
 「待配置」、建后端行会 400。驱动可以把「检查连通性」做成 `scope: "admin"` 的 action，
@@ -240,7 +243,7 @@ def upimg_delete(sha, upload_path, filename, basedir, save_result, backend=None,
 
 ## 注意
 
-- 对象的路径规则、文件名、后缀都由核心生成（`upload_path_for()`），驱动不要另造一套。
+- 对象的路径规则、文件名、后缀都由核心按站点设置生成，驱动不要另造一套。
 - 不要在自己的代码里改图片可见性/过期时间，也不要写业务表；驱动只处理字节。
 - 私有图片即使返回了 `src` 也不会直接用，核心固定走 `/raw/<sha>` 转发，
   避免暴露源站地址；返回 `src` 只对公开图片生效。

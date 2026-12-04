@@ -46,9 +46,9 @@ cd server && ../.venv/bin/python -c "import json; from sapic.basis.conf import l
 | 分组 | 键 |
 | --- | --- |
 | 站点展示 | `site_name`、`site_keywords`、`site_description`、`site_logo`、`site_background`、`site_background_mobile`、`site_background_opacity`、`site_icp`、`site_footer`、`site_announcement`、`login_notice` |
-| 上传 | `allow_anonymous_upload`、`upload_notice`、`upload_allowed_ext`、`upload_image_max_size`、`upload_video_max_size`、`upload_count_limit`、`allow_video`、`upload_fetch_proxy`（URL 抓取代理，见下） |
+| 上传 | `allow_anonymous_upload`、`upload_notice`、`upload_allowed_ext`、`upload_image_max_size`、`upload_video_max_size`、`upload_count_limit`、`upload_filename_mode`、`allow_video`、`upload_fetch_proxy`（URL 抓取代理，见下） |
 | 有效期 | `image_expire_default_days`、`image_expire_max_days`（0 表示不启用规则） |
-| 存储 | `storage_replica`（多副本）、`allow_user_backends`、`user_backend_limit` |
+| 存储 | `storage_replica`（多副本）、`label_backend_map`（用户标签分流）、`allow_user_backends`、`user_backend_limit` |
 | 外链与访问控制 | `link_mode`（`raw` 统一出口 / `direct` 存储直链）、`raw_rate_limit`（次 / 分钟，0 关闭）、`ip_access_mode`（全站 `off` / `allow` / `deny`）、`ip_access_list`（IP / CIDR）、`ua_control_enabled`、`ua_allow_empty`、`ua_block_keywords`、`hotlink_allow_empty`（Referer 允许空来源） |
 | 注册与账号 | `allow_register`、`register_review`、`password_login`、`forbidden_username`、`default_album_visibility` |
 | 审核 | `review_auto_purge`（默认关；开则 moderator 判 `block` 立即删除，不进审核队列，误判不可挽回） |
@@ -69,6 +69,11 @@ cd server && ../.venv/bin/python -c "import json; from sapic.basis.conf import l
 
 - `upload_count_limit` 是**单次批次**的前端队列限制，后端每次请求只处理一个文件，
   想限制「每天能传多少」要另立语义。
+- `upload_filename_mode` 决定新上传对象的文件名：`original`（默认，原始文件名 + 随机短串）、
+  `hash`（最终落盘字节的 sha256 前 32 位，相同内容得到同一文件名）、`timestamp`（时间戳 + 随机串）。
+  只影响之后的上传，已有图片、已发布的 `/raw/<sha>` 与详情页/下载用的原始文件名都不变；
+  目录仍是 `{用户}/{Y}/{m}/{d}`。hash 模式下同一内容可能共用同一个对象，删到最后一个引用才会删文件。
+- `label_backend_map`（`{标签: 后端 id}`）按标签指定新上传的后端，细节见「存储后端」扩展文档。
 - `image_expire_max_days` 一旦大于 0，就不允许再创建永久图片，未指定时按上限处理。
 - `allow_video` 关掉后视频后缀直接拒收；后缀白名单仍是第一道门。
 - `upload_allowed_ext` 默认**不含 `svg`**：SVG 能在同源执行脚本，只有明确加回才允许上传

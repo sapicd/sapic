@@ -37,6 +37,11 @@ DEFAULTS = {
     "upload_image_max_size": 10,
     "upload_video_max_size": 20,
     "upload_count_limit": 10,
+    #: 上传对象的文件名模式，只影响新上传；已有副本的 object_key 不变。
+    #: ``original`` 保留原始文件名 + 随机短串；``hash`` 用最终落盘字节的 sha256
+    #: 前 32 位（相同内容得到同一文件名，但每条记录仍各存一份）；``timestamp``
+    #: 用时间戳 + 随机串，不带原始文件名。
+    "upload_filename_mode": "original",
     "allow_video": True,
     #: URL 上传的抓取代理，兜底用：直连抓不到（被墙 / 本地解析不了）才走它。
     #: 填一个 ``http(s)://[user:pass@]host:port``，留空表示只用直连；
@@ -51,6 +56,10 @@ DEFAULTS = {
     #: 后端在后台异步补副本。
     #: 关掉后只保留单副本（省空间/流量），失败也不会影响上传结果。
     "storage_replica": True,
+    #: 用户标签 → 系统存储后端 id：命中标签的账号，新上传只写指定后端，且不会
+    #: 异步补其它副本。多标签命中不同后端、或目标后端不可用时一律拒绝上传，
+    #: 不悄悄回落默认后端。空字典表示关闭分流；只影响新上传，已有副本与链接不变。
+    "label_backend_map": {},
     #: 对外链接模式。``raw``：所有图片统一给 ``/raw/<sha>``，出口只有一处，
     #: 防盗链 / IP 访问控制 / 限速才能覆盖全部图片。``direct``：公开图直接给
     #: 存储直链（少一次跳转，但访问策略得在 CDN 上另配）。
@@ -111,6 +120,9 @@ DEFAULTS = {
     "hooks_config": {},
     "hooks_imported": [],
 }
+
+#: Accepted values of ``upload_filename_mode``; shared with the settings API.
+UPLOAD_FILENAME_MODES = ("original", "hash", "timestamp")
 
 
 def get_setting(key: str, default=None):

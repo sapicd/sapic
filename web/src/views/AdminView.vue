@@ -29,6 +29,49 @@ const saving = ref(false)
 const testMailTo = ref('')
 const testingMail = ref(false)
 
+//: 标签分流在表单里按行编辑，提交时折回后台要求的 { tag: backend_id } 对象。
+const labelBackendRows = ref([])
+const backendOptions = ref([])
+const labelOptions = ref([])
+
+function syncLabelBackendRows() {
+  const map = form.value.label_backend_map || {}
+  labelBackendRows.value = Object.entries(map).map(([tag, backend]) => ({
+    tag,
+    backend: Number(backend) || '',
+  }))
+}
+
+function labelBackendMap() {
+  const map = {}
+  labelBackendRows.value.forEach((row) => {
+    const tag = String(row.tag || '').trim().toLowerCase()
+    if (tag && row.backend) map[tag] = Number(row.backend)
+  })
+  return map
+}
+
+function addLabelBackendRow() {
+  labelBackendRows.value.push({ tag: '', backend: '' })
+}
+
+function removeLabelBackendRow(index) {
+  labelBackendRows.value.splice(index, 1)
+}
+
+async function loadLabelBackendOptions() {
+  try {
+    const [backends, users] = await Promise.all([
+      api.get('/backends'),
+      api.get('/users', { query: { limit: 1 } }),
+    ])
+    backendOptions.value = (backends?.items || []).filter((item) => item.scope !== 'user')
+    labelOptions.value = users?.labels || []
+  } catch (error) {
+    ElMessage.error(errorMessage(error, t('adminSite.loadFailed')))
+  }
+}
+
 //: 后端按秒存，界面按天填；清图默认每月一次。
 const purgeIntervalDays = computed({
   get: () => Math.round((form.value.demo_purge_interval || 2592000) / 86400),
@@ -43,6 +86,7 @@ async function loadSettings() {
     const data = await api.get('/settings')
     form.value = data?.items || {}
     editable.value = data?.editable || []
+    syncLabelBackendRows()
   } catch (error) {
     ElMessage.error(errorMessage(error, t('adminSite.loadFailed')))
   } finally {
@@ -55,10 +99,14 @@ async function saveSettings() {
   editable.value.forEach((key) => {
     payload[key] = form.value[key]
   })
+  if (editable.value.includes('label_backend_map')) {
+    payload.label_backend_map = labelBackendMap()
+  }
   saving.value = true
   try {
     const data = await api.put('/settings', { json: payload })
     form.value = data?.items || form.value
+    syncLabelBackendRows()
     await site.load()
     ElMessage.success(t('adminSite.saved'))
   } catch (error) {
@@ -98,6 +146,7 @@ watch(tab, (name) => {
 
 onMounted(() => {
   loadSettings()
+  loadLabelBackendOptions()
   window.addEventListener('hashchange', onHashChange)
 })
 onUnmounted(() => window.removeEventListener('hashchange', onHashChange))
@@ -204,6 +253,14 @@ onUnmounted(() => window.removeEventListener('hashchange', onHashChange))
             <el-form-item :label="t('adminSite.allowedExt')">
               <el-input v-model="form.upload_allowed_ext" placeholder="jpg,png,gif,webp,mp4" />
             </el-form-item>
+            <el-form-item :label="t('adminSite.filenameMode')">
+              <el-select v-model="form.upload_filename_mode" style="width: 220px">
+                <el-option value="original" :label="t('adminSite.filenameModeOriginal')" />
+                <el-option value="hash" :label="t('adminSite.filenameModeHash')" />
+                <el-option value="timestamp" :label="t('adminSite.filenameModeTimestamp')" />
+              </el-select>
+              <span class="form-suffix">{{ t('adminSite.filenameModeHint') }}</span>
+            </el-form-item>
             <el-form-item :label="t('adminSite.imageMaxSize')">
               <el-input-number
                 v-model="form.upload_image_max_size"
@@ -242,6 +299,56 @@ onUnmounted(() => window.removeEventListener('hashchange', onHashChange))
             <el-form-item :label="t('adminSite.replica')">
               <el-switch v-model="form.storage_replica" />
               <span class="form-suffix">{{ t('adminSite.replicaHint') }}</span>
+            </el-form-item>
+            <el-form-item :label="t('adminSite.labelBackend')">
+              <div style="width: 100%">
+                <div
+                  v-for="(row, index) in labelBackendRows"
+                  :key="index"
+                  style="display: flex; gap: 8px; align-items: center; margin-bottom: 8px"
+                >
+                  <el-select
+                    v-model="row.tag"
+                    filterable
+                    allow-create
+                    default-first-option
+                    :placeholder="t('adminSite.labelBackendTagPlaceholder')"
+                    style="flex: 1"
+                  >
+                    <el-option
+                      v-for="label in labelOptions"
+                      :key="label"
+                      :value="label"
+                      :label="label"
+                    />
+                  </el-select>
+                  <el-select
+                    v-model="row.backend"
+                    :placeholder="t('adminSite.labelBackendTargetPlaceholder')"
+                    style="flex: 1"
+                  >
+                    <el-option
+                      v-for="item in backendOptions"
+                      :key="item.id"
+                      :value="item.id"
+                      :label="
+                        (item.title || item.name) +
+                        (item.enabled ? '' : ' (' + t('adminSite.labelBackendDisabled') + ')')
+                      "
+                    />
+                  </el-select>
+                  <el-button @click="removeLabelBackendRow(index)">
+                    {{ t('common.remove') }}
+                  </el-button>
+                </div>
+                <div v-if="!labelBackendRows.length" class="form-suffix">
+                  {{ t('adminSite.labelBackendEmpty') }}
+                </div>
+                <el-button @click="addLabelBackendRow">
+                  {{ t('adminSite.labelBackendAdd') }}
+                </el-button>
+                <span class="form-suffix">{{ t('adminSite.labelBackendHint') }}</span>
+              </div>
             </el-form-item>
             <el-form-item :label="t('adminSite.linkMode')">
               <el-select v-model="form.link_mode" style="width: 220px">

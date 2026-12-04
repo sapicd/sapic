@@ -4,6 +4,7 @@ import ipaddress
 import re
 import socket
 import threading
+from hashlib import sha256
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.error import HTTPError, URLError
 
@@ -354,6 +355,79 @@ def test_upload_rejects_unknown_suffix(client):
     response = upload(client, csrf, filename="shell.php")
     assert response.status_code == 400
     assert response.get_json()["code"] == "PARAM_ERROR"
+
+
+@pytest.mark.parametrize(
+    "mode,pattern",
+    [
+        ("original", r"^photo-[0-9a-f]{12}\.png$"),
+        ("hash", r"^[0-9a-f]{32}\.png$"),
+        ("timestamp", r"^\d{14}-[0-9a-f]{8}\.png$"),
+    ],
+)
+def test_upload_filename_mode(app, client, mode, pattern):
+    with app.app_context():
+        set_setting("upload_filename_mode", mode)
+    csrf = register_and_login(client)
+
+    response = upload(client, csrf, content=b"naming-bytes")
+    assert response.status_code == 201, response.get_json()
+    image = response.get_json()["data"]["image"]
+    #: 面向用户的文件名与 /raw 出口都不随模式变化。
+    assert image["filename"] == "photo.png"
+    assert image["src"].endswith("/raw/%s" % image["sha"])
+
+    with app.app_context():
+        row = Image.get(Image.sha == image["sha"])
+        replica = ImageBackend.get(ImageBackend.image == row)
+        name = replica.object_key.rsplit("/", 1)[-1]
+    assert re.match(pattern, name), name
+    assert client.get(image["src"]).data == b"naming-bytes"
+
+
+def test_hash_mode_uses_the_stored_bytes(app, client, monkeypatch):
+    """hash 取剥元数据/处理钩子之后的字节，不是用户上传的原始字节。"""
+    with app.app_context():
+        set_setting("upload_filename_mode", "hash")
+    monkeypatch.setattr(images, "strip_metadata", lambda stream, suffix: b"processed")
+    csrf = register_and_login(client)
+
+    image = upload(client, csrf, content=b"original").get_json()["data"]["image"]
+    with app.app_context():
+        row = Image.get(Image.sha == image["sha"])
+        replica = ImageBackend.get(ImageBackend.image == row)
+        name = replica.object_key.rsplit("/", 1)[-1]
+    assert name == sha256(b"processed").hexdigest()[:32] + ".png"
+    assert client.get(image["src"]).data == b"processed"
+
+
+def test_hash_mode_shared_object_survives_one_delete(app, client):
+    """相同内容得到同一文件名，但记录独立；删一条不能删掉另一条的对象。"""
+    with app.app_context():
+        set_setting("upload_filename_mode", "hash")
+    csrf = register_and_login(client)
+
+    first = upload(client, csrf, content=b"same-bytes").get_json()["data"]["image"]
+    second = upload(client, csrf, content=b"same-bytes").get_json()["data"]["image"]
+    other = upload(client, csrf, content=b"other-bytes").get_json()["data"]["image"]
+    assert len({first["sha"], second["sha"], other["sha"]}) == 3
+
+    with app.app_context():
+        keys = {
+            row.image.sha: row.object_key.rsplit("/", 1)[-1]
+            for row in ImageBackend.select()
+        }
+        assert Image.select().count() == 3
+    assert keys[first["sha"]] == keys[second["sha"]]
+    assert keys[other["sha"]] != keys[first["sha"]]
+
+    response = client.delete(
+        "/api/v2/images/%s" % first["sha"],
+        headers={"X-CSRF-Token": csrf},
+    )
+    assert response.status_code == 200, response.get_json()
+    assert client.get("/raw/%s" % second["sha"]).data == b"same-bytes"
+    assert client.get("/raw/%s" % first["sha"]).status_code == 404
 
 
 def test_same_name_uploads_do_not_overwrite(app, client):
