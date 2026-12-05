@@ -23,7 +23,7 @@ export FLASK_APP
 
 .DEFAULT_GOAL := help
 .PHONY: help setup install-prod config upgrade create-admin test dev serve scheduler \
-	web-dev web-build docs clean ensure-yarn docker compose-up
+	web-dev web-build docs docs-en clean ensure-yarn docker compose-up
 
 help:
 	@echo "安装"
@@ -45,7 +45,8 @@ help:
 	@echo "  web-build      构建到 web/dist"
 	@echo ""
 	@echo "文档"
-	@echo "  docs           构建 Sphinx 文档到 docs/_build/html"
+	@echo "  docs           构建中文 Sphinx 文档到 docs/_build/html"
+	@echo "  docs-en        构建英文 Sphinx 文档到 docs/_build/html_en"
 	@echo ""
 	@echo "容器"
 	@echo "  docker         构建镜像 sapic:local（多阶段，含前端构建）"
@@ -106,7 +107,12 @@ docs:
 	$(PY) -m pip install -q -r docs/requirements.txt
 	#: -E -a 全量重建：toctree 变了不会触发兄弟页面重写，增量构建会让各页侧栏不一致。
 	cd docs && $(PY) -m sphinx -b html -W --keep-going -E -a . _build/html
-	@echo "文档已构建：docs/_build/html/index.html"
+	@echo "中文文档已构建：docs/_build/html/index.html"
+
+docs-en:
+	$(PY) -m pip install -q -r docs/requirements.txt
+	cd docs && $(PY) -m sphinx -b html -D language=en -W --keep-going -E -a . _build/html_en
+	@echo "英文文档已构建：docs/_build/html_en/index.html"
 
 # 容器产物：镜像内已完成前端构建，无需先跑 web-build
 docker:

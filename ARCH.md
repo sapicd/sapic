@@ -96,7 +96,7 @@ server/sapic/
 
 | 项 | 约定 |
 | --- | --- |
-| 前缀 | `/api/v2`（`views/__init__.API_PREFIX`），油猴脚本 `userscript`（`/api/v2/userscript.user.js`）也在其中，反代只需 `/api/` 一条规则；只有 `public`（`/raw/<sha>`、`/i/<sha>`）例外，挂根路径 |
+| 前缀 | `/api/v2`（`views/__init__.API_PREFIX`），油猴脚本 `userscript`（`/api/v2/userscript.user.js`）也在其中，反代只需 `/api/` 一条规则；只有 `public`（`/raw/<sha>`）例外，挂根路径 |
 | 成功信封 | `{"code": "OK", "message": "", "data": {...}}` |
 | 失败信封 | `{"code": <ErrorCode>, "message": "<英文>", "data": null}` |
 | 列表分页 | 游标分页，`?limit=&cursor=`，返回 `items / next_cursor / has_more / limit`，按 `(created_at, id)` 倒序 |
@@ -142,32 +142,40 @@ server/sapic/
   私有桶再加可选读契约 `upimg_url(save_result, backend, expires)`（返回临时读地址，或地址 + 追加请求头）。
 - backend = 驱动的一份配置（bucket、目录、加速域名等），`config` 与钩子级默认配置在
   `libs/storage.driver_backend()` 合并，backend 行优先；`up2local` 未配置 `root` 时用 `STORAGE_DIR`。
-- 上传是两级写入：`priority` 最小的启用后端**同步**写入（失败即上传失败），其余启用的后端随后由
-  后台线程池（`libs/storage._REPLICA_POOL`）**异步**补副本，成功/失败记录在 `image_backends.state`
-  + `last_error`；站点设置 `storage_replica` 可整体关闭。`is_primary` 标记同步写入的那一份。
-- 读取（`/raw`，以及 `link_mode=direct` 时的公开图直链）按「后端 `priority` 升序、副本 id 升序」挑选
-  `state=ok` 且后端启用的副本，所以**优先级最高的后端既是写入目标，也是读取的首选**。`/raw` 先找本地
-  副本（`send_file`），再按优先级逐个尝试远程副本：某个取不到就换下一个（`_relay` 捕获 `ApiError`），
-  不再直接 404。默认 `link_mode=raw` 下公开图也由 `/raw` 302 到直链（`no-store`），
-  解析结果本身缓存 30 秒（`libs/cache.py`）。
+- 每张图片只归属一个后端：`images.backend_id` 指向写入时的 `StorageBackend` 行，
+  `object_key` / `object_url` / `etag` / `store_state` 记录该对象的位置与状态。写入目标由
+  `libs/storage.resolve_upload_backend(owner)` 决定：先查 `label_backend_map` 标签分流，
+  再回落站点设置 `upload_backend_id`；命中多个不同后端或目标不可用直接拒绝（403 / 503），
+  不按 `priority` 回退，也不再异步补副本。
+- 读取（`/raw`，以及 `link_mode=direct` 时的公开图直链）只认这一个后端：本地对象
+  `send_file`，公开桶按 `link_mode` 决定 302 或代理，私有桶由 `object_url` 签发临时地址后
+  sapic 流式转发（不暴露源站）。`link_mode` 三态：`direct`（默认，`src` 直接给存储直链，
+  私有图仍走 `/raw`）、`raw-proxy`（完全代理，公开图也由 sapic 转发，且**不缓存**跳转决策）、
+  `raw-jump`（公开图 302 到存储直链、私有图代理）。302 一律 `no-store`；
+  `raw-jump` / `direct` 下公开图的解析结果缓存 30 秒（`libs/cache.py`），命中缓存仍重跑
+  鉴权与防盗链。`/raw` 每次读取都先过 `can_view`：私有图只认所有者/管理员（或被共享者），
+  其他人 403；无会话的客户端可附 `?token=<PAT>`（需 `read` scope），带 URL 令牌的响应
+  一律 `no-store` + `no-referrer`。
 - 存储 key 固定为 `{用户}/{年}/{月}/{日}/{ASCII 文件名}-{sha 片段}.{ext}`。
-- **外链登记**（`images.source_url`）：只登记地址、不下载、不产生副本。默认 `link_mode=raw` 时
-  `src` 仍是 `/raw/<sha>`，`/raw` 再 302 到源站（规则才管得到它）；`direct` 模式下公开图的 `src`
-  就是源站地址。私有图一律由 `/raw/<sha>` 转发；删除记录只删元数据，不触碰源站。
-- **后端归属（scope）**：`system` 行是管理员维护的默认存储，可按 `UserBackend` 授权/排序给用户；
-  `user` 行是用户自定义存储（`owner_id` 即归属人），只有本人可用。`list_backends(user)` 把两类合并后按
-  有效优先级排序（授权行用 `UserBackend.priority` 覆盖），别人的 `user` 行对当前用户不可见。
-  用户自定义能力由站点设置 `allow_user_backends`（默认关）把关，关着时即使库里有 `user` 行也不参与上传；
-  用户端的增删改查 API 与界面尚未实现，管理员后台只管理 `system` 行。
-- **对外链接（`link_mode`）**：默认 `raw`，所有图片（含公开图）对外都是 `/raw/<sha>`，公开副本由
-  `/raw` 302 到直链。这样防盗链、IP 访问控制与限速才能覆盖全部图片；`direct` 才把公开图的存储直链
-  直接交出去，少一次跳转，但规则只能在 CDN/nginx 上配。
-- **后端 visibility**：`public`（默认）= 桶公有读，公开图可直接 302 到主副本直链；`private` = 桶私有读，
-  `/raw` 向驱动要 `upimg_url` 签发的临时读地址后由 sapic 转发（URL 或 URL + headers，如又拍的
-  `Authorization`/`Date`），桶始终不对外。`private` 只能给实现了 `upimg_url` 的驱动
-  （`up2local` 例外，直接读盘），否则建/改后端时 400。
-- **私有图**（图片可见性）固定走 `/raw/<sha>`，远程副本流式转发不暴露源站；后端是 `private` 时同样如此。
-- `direct` 模式下的直链只取**优先级最高的副本**，它若在私有桶里就回落到 `/raw`，不会借用低优先级副本的直链。
+- **外链登记**（`images.source_url`）：只登记地址、不下载、不产生对象。`raw-proxy` /
+  `raw-jump` 下 `src` 都是 `/raw/<sha>`；`raw-jump` / `direct` 下 `/raw` 把公开图 302
+  到源站，`raw-proxy` 下由 `_proxy` 转发。私有图一律由 `/raw/<sha>` 转发；删除记录只删
+  元数据，不触碰源站。
+- **后端归属（scope）**：`StorageBackend` 只有系统级行（`system` / `global`），由管理员在
+  后台维护、启停和单选为默认上传存储；用户自定义后端已移除。
+- **对外链接（`link_mode`）**：默认 `direct`，公开图对外直接给存储直链，私有图仍走
+  `/raw/<sha>`；`raw-jump` 让所有图片保持 `/raw` 出口但把公开图 302 到存储直链，`raw-proxy`
+  则把公开图也收进来、字节全部由 sapic 转发。只有 `raw-proxy` 能让防盗链、IP 访问控制与
+  限速覆盖每一次读取；默认直链与 `raw-jump` 的 302 之后 sapic 不在链路上，规则只能在
+  CDN/nginx 上配。
+- **后端 visibility**：`public`（默认）= 桶公有读，公开图在 `raw-jump` / `direct` 下可 302
+  到直链；
+  `private` = 桶私有读，`/raw` 向驱动要 `upimg_url` 签发的临时读地址后由 sapic 转发（URL 或
+  URL + headers，如又拍的 `Authorization`/`Date`），桶始终不对外。`private` 只能给实现了
+  `upimg_url` 的驱动（`up2local` 例外，直接读盘），否则建/改后端时 400。
+- **私有图**（图片可见性）固定走 `/raw/<sha>`，远程对象流式转发不暴露源站；后端是 `private` 时同样如此。
+- `direct` 模式下的直链只取该图片自己的 `object_url`；私有桶或本地后端没有可用直链时
+  回落到 `/raw`，不会借用其它后端的地址。
 - 后端地址由服务端产生，`/raw` 转发时 `open_remote(allow_private=True)` 跳过公网校验（自建 MinIO 在
   `10.x` 也能读）；URL 上传那条路仍保留 SSRF 白名单，二者不能混用。
 - **防盗链**（`libs/hotlink.py`）只作用于 `/raw/<sha>` 上的公开图：图片所有者决定是否开启
@@ -175,12 +183,14 @@ server/sapic/
   子域）；没有 `Referer` 的请求是否放行是**站点级**开关 `hotlink_allow_empty`。命中拦截返回 403 且
   `no-store`（`/raw` 平时是一年 `immutable`），放行时降级为 `private` 并 `Vary: Referer`，避免共享
   缓存把校验绕过去。私有图不受影响（已有 `can_view`，且会话 Cookie 是 `SameSite=Lax`）。
-  `link_mode=direct` 时的公开直链不经过 sapic，这些规则需要在 CDN/nginx 侧另配。
+  `link_mode=raw-jump` 的 302 目标与 `direct` 的公开直链不经过 sapic，这些规则需要在
+  CDN/nginx 侧另配。
 - 站点级门槛有 `raw_rate_limit`（独立于 API 的每分钟配额，默认 100）与
   `ip_access_mode` + `ip_access_list`（`libs/access.py`，覆盖所有页面、API 与 `/raw`；
   IPv4/IPv6/CIDR，列表为空时规则不生效，环回地址始终放行）。另有默认开启的 User-Agent
   过滤（`ua_control_enabled` / `ua_allow_empty` / `ua_block_keywords`）。
-  `link_mode=raw` 仍是让限速覆盖全部图片的前提。
+  只有 `link_mode=raw-proxy` 能让限速覆盖每一次字节读取；`raw-jump` 下限速只覆盖
+  `/raw` 入口那次请求。
 - 后端行（`storage_backends`）由「启用的存储钩子」自动派生：启动时与每次 `list_backends()` 都会
   `sync_backends()`，为每个启用的 `catalog=upload` 钩子补一行。**存储驱动的凭据只配在后端行**
   （`config`，新增/修改时按 `config_schema.required` 校验，缺项报 400 且列表标「待配置」）；

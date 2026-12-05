@@ -1,12 +1,12 @@
 # -*- coding: utf-8 -*-
-"""Storage backend management: provisioning, priority and safety guards."""
+"""Storage backend management: provisioning, default target and safety guards."""
 
 import io
 
 import pytest
 
-from sapic.libs import scheduler
-from sapic.models import ImageBackend, StorageBackend, User
+from sapic.libs.settings import get_setting
+from sapic.models import Image, StorageBackend, User
 
 
 def register_and_login(client, username="alice"):
@@ -55,7 +55,7 @@ def backends(client):
 def test_enabling_a_storage_hook_provisions_a_backend(client, admin):
     data = backends(client)
     assert [item["hook_name"] for item in data["items"]] == ["up2local"]
-    assert data["items"][0]["in_use"] is True
+    assert data["items"][0]["default"] is True
     assert {driver["name"] for driver in data["drivers"]} >= {"up2local"}
 
     client.patch(
@@ -68,7 +68,9 @@ def test_enabling_a_storage_hook_provisions_a_backend(client, admin):
     assert names == ["up2local", "up2upyun"]
 
 
-def test_priority_decides_where_uploads_go(app, client, admin, tmp_path):
+def test_default_backend_decides_where_uploads_go(app, client, admin, tmp_path):
+    with app.app_context():
+        local_id = int(get_setting("upload_backend_id"))
     root = tmp_path / "alt"
     created = client.post(
         "/api/v2/backends",
@@ -81,37 +83,43 @@ def test_priority_decides_where_uploads_go(app, client, admin, tmp_path):
         headers={"X-CSRF-Token": admin},
     )
     assert created.status_code == 201, created.get_json()
+    with app.app_context():
+        alt_id = StorageBackend.get(StorageBackend.name == "alt").id
+
+    changed = client.put(
+        "/api/v2/settings",
+        json={"upload_backend_id": alt_id},
+        headers={"X-CSRF-Token": admin},
+    )
+    assert changed.status_code == 200, changed.get_json()
 
     response = upload(client, admin)
     assert response.status_code == 201, response.get_json()
 
     assert any(root.rglob("photo-*.png"))
     with app.app_context():
-        replica = ImageBackend.get()
-        assert replica.backend.name == "alt"
-        alt_id = replica.backend_id
+        assert Image.get().backend_id == alt_id
 
-    #: 把 alt 排到后面，上传就该回到 local。
-    moved = client.patch(
-        "/api/v2/backends/%d" % alt_id,
-        json={"priority": 500},
+    #: 优先级不再决定去向，改回原来的默认后端后上传就回到它。
+    restored = client.put(
+        "/api/v2/settings",
+        json={"upload_backend_id": local_id},
         headers={"X-CSRF-Token": admin},
     )
-    assert moved.status_code == 200
-    assert moved.get_json()["data"]["items"][0]["hook_name"] == "up2local"
+    assert restored.status_code == 200, restored.get_json()
 
     second = upload(client, admin)
     assert second.status_code == 201
     with app.app_context():
-        assert ImageBackend.select().count() == 2
-        latest = ImageBackend.select().order_by(ImageBackend.id.desc()).get()
-        assert latest.backend.name == "up2local"
+        assert Image.select().count() == 2
+        latest = Image.select().order_by(Image.id.desc()).get()
+        assert latest.backend_id == local_id
 
 
-def test_backend_holding_replicas_cannot_be_removed(app, client, admin):
+def test_backend_holding_images_cannot_be_removed(app, client, admin):
     assert upload(client, admin).status_code == 201
     with app.app_context():
-        backend_id = ImageBackend.get().backend_id
+        backend_id = Image.get().backend_id
 
     disabled = client.patch(
         "/api/v2/backends/%d" % backend_id,
@@ -260,75 +268,4 @@ def test_backend_api_requires_admin(client):
     assert client.post("/api/v2/backends", json={}).status_code == 403
 
 
-def _migrate_target(app, client, admin, tmp_path, name):
-    created = client.post(
-        "/api/v2/backends",
-        json={
-            "name": name,
-            "hook_name": "up2local",
-            "config": {"root": str(tmp_path / name)},
-            "priority": 900,
-        },
-        headers={"X-CSRF-Token": admin},
-    )
-    assert created.status_code == 201, created.get_json()
-    target_id = next(
-        item["id"]
-        for item in created.get_json()["data"]["items"]
-        if item["name"] == name
-    )
-    return backends(client)["items"][0]["id"], target_id
 
-
-def test_backend_migrate_endpoint_copies_and_keeps_source_by_default(
-    app, client, admin, tmp_path
-):
-    assert upload(client, admin).status_code == 201
-    source_id, target_id = _migrate_target(app, client, admin, tmp_path, "target")
-
-    response = client.post(
-        "/api/v2/backends/%d/migrate" % source_id,
-        json={"target": target_id},
-        headers={"X-CSRF-Token": admin},
-    )
-    assert response.status_code == 202, response.get_json()
-    job_id = response.get_json()["data"]["id"]
-    assert response.get_json()["data"]["status"] == "pending"
-    #: 提交只入队；对象读写由后台任务完成，状态接口可轮询。
-    scheduler.run_backend_migrate(app)
-    status = client.get("/api/v2/backends/migrations/%d" % job_id)
-    assert status.status_code == 200, status.get_json()
-    assert status.get_json()["data"]["status"] == "done"
-    assert status.get_json()["data"]["copied"] == 1
-
-    with app.app_context():
-        assert ImageBackend.select().count() == 2
-    #: 字节真的复制过去了：两边都有文件。
-    assert list((tmp_path / "target").rglob("photo-*.png"))
-    assert list((tmp_path / "upload").rglob("photo-*.png"))
-
-
-def test_backend_migrate_endpoint_deletes_source_when_confirmed(
-    app, client, admin, tmp_path
-):
-    assert upload(client, admin).status_code == 201
-    source_id, target_id = _migrate_target(app, client, admin, tmp_path, "target")
-
-    response = client.post(
-        "/api/v2/backends/%d/migrate" % source_id,
-        json={"target": target_id, "delete_source": True},
-        headers={"X-CSRF-Token": admin},
-    )
-    assert response.status_code == 202, response.get_json()
-    job_id = response.get_json()["data"]["id"]
-    scheduler.run_backend_migrate(app)
-    status = client.get("/api/v2/backends/migrations/%d" % job_id)
-    assert status.status_code == 200, status.get_json()
-    assert status.get_json()["data"]["status"] == "done"
-    assert status.get_json()["data"]["moved"] == 1
-
-    with app.app_context():
-        replica = ImageBackend.get()
-        assert replica.backend.name == "target"
-    assert list((tmp_path / "target").rglob("photo-*.png"))
-    assert not list((tmp_path / "upload").rglob("photo-*.png"))

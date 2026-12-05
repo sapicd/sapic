@@ -2,6 +2,7 @@
 import { computed, reactive, ref, watch } from 'vue'
 
 import { api, errorMessage } from '@/api/client'
+import { t } from '@/i18n'
 
 defineProps({
   modelValue: { type: Boolean, default: false },
@@ -62,7 +63,7 @@ function onFileChange(event) {
   event.target.value = ''
   if (!file) return
   if (!file.type.startsWith('image/')) {
-    ElMessage.warning('请选择图片文件')
+    ElMessage.warning(t('settings.avatarSelectFile'))
     return
   }
   if (imageUrl.value) URL.revokeObjectURL(imageUrl.value)
@@ -114,7 +115,7 @@ function close() {
 
 async function confirm() {
   if (!picture.value) {
-    ElMessage.warning('请先选择图片')
+    ElMessage.warning(t('settings.avatarSelectFirst'))
     return
   }
   const canvas = document.createElement('canvas')
@@ -136,7 +137,7 @@ async function confirm() {
     canvas.toBlob(resolve, 'image/png'),
   )
   if (!blob) {
-    ElMessage.error('裁剪失败，请重试')
+    ElMessage.error(t('settings.avatarCropFailed'))
     return
   }
 
@@ -148,7 +149,7 @@ async function confirm() {
     emit('uploaded', data)
     close()
   } catch (error) {
-    ElMessage.error(errorMessage(error, '头像上传失败'))
+    ElMessage.error(errorMessage(error, t('settings.avatarUploadFailed')))
   } finally {
     uploading.value = false
   }
@@ -158,7 +159,7 @@ async function confirm() {
 <template>
   <el-dialog
     :model-value="modelValue"
-    title="上传头像"
+    :title="$t('settings.uploadAvatar')"
     width="360px"
     :close-on-click-modal="false"
     @update:model-value="close"
@@ -186,7 +187,7 @@ async function confirm() {
           draggable="false"
         />
         <button v-else type="button" class="avatar-crop__empty" @click="pickFile">
-          点击选择图片
+          {{ $t('settings.avatarClickToSelect') }}
         </button>
       </div>
 
@@ -208,21 +209,21 @@ async function confirm() {
 
       <div class="form-actions">
         <el-button size="small" @click="pickFile">
-          {{ imageUrl ? '重新选择' : '选择图片' }}
+          {{ imageUrl ? $t('settings.avatarReselect') : $t('settings.avatarSelect') }}
         </el-button>
-        <span class="form-actions__meta">拖动调整位置，滑块缩放</span>
+        <span class="form-actions__meta">{{ $t('settings.avatarDragHint') }}</span>
       </div>
     </div>
 
     <template #footer>
-      <el-button @click="close">取消</el-button>
+      <el-button @click="close">{{ $t('common.cancel') }}</el-button>
       <el-button
         type="primary"
         :loading="uploading"
         :disabled="!imageUrl"
         @click="confirm"
       >
-        保存头像
+        {{ $t('settings.avatarSave') }}
       </el-button>
     </template>
   </el-dialog>

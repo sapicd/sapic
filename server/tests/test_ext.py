@@ -83,7 +83,7 @@ def test_driver_contract_only_requires_upimg_save(tmp_path):
 
     assert ext.is_driver(module) is True
     assert ext.kind_of(module) == ext.KIND_DRIVER
-    #: 没有 upimg_delete 只是降级（副本删不掉），不算不可用。
+    #: 没有 upimg_delete 只是降级（对象删不掉），不算不可用。
     assert ext.warnings_of(module) == [
         "storage driver is missing upimg_delete: stored objects cannot be removed"
     ]

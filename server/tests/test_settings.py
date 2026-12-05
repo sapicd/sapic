@@ -167,6 +167,41 @@ def test_settings_reject_invalid_value(app, client):
     assert response.status_code == 400
 
 
+def test_settings_grant_proxy_to_user_tags(app, client):
+    """代理可按用户标签授权；标签写法与用户标签共用一套校验。"""
+    csrf = register_and_login(client)
+    promote_admin(app)
+    headers = {"X-CSRF-Token": csrf}
+
+    response = client.put(
+        "/api/v2/settings",
+        json={"upload_fetch_proxy_labels": ["vip", "beta-user"]},
+        headers=headers,
+    )
+    assert response.status_code == 200, response.get_json()
+    with app.app_context():
+        assert get_setting("upload_fetch_proxy_labels") == ["vip", "beta-user"]
+
+    bad = client.put(
+        "/api/v2/settings",
+        json={"upload_fetch_proxy_labels": ["not valid"]},
+        headers=headers,
+    )
+    assert bad.status_code == 400
+    assert bad.get_json()["code"] == "PARAM_ERROR"
+    with app.app_context():
+        assert get_setting("upload_fetch_proxy_labels") == ["vip", "beta-user"]
+
+    granted = client.put(
+        "/api/v2/settings",
+        json={"upload_fetch_proxy_labels": ["default"]},
+        headers=headers,
+    )
+    assert granted.status_code == 200, granted.get_json()
+    with app.app_context():
+        assert get_setting("upload_fetch_proxy_labels") == ["default"]
+
+
 def test_upload_respects_site_limits(app, client):
     csrf = register_and_login(client)
     promote_admin(app)

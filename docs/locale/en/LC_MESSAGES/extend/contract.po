@@ -3,7 +3,6 @@
 # This file is distributed under the same license as the sapic package.
 # FIRST AUTHOR <EMAIL@ADDRESS>, 2026.
 #
-#, fuzzy
 msgid ""
 msgstr ""
 "Project-Id-Version: sapic 2.0.0-pre\n"
@@ -469,7 +468,6 @@ msgstr ""
 "catalogue without touching the package."
 
 #: ../../extend/contract.md:106
-#, fuzzy, python-brace-format
 msgid ""
 "自带词表：更通用的是在清单里给 `translations`，把译文随钩子一起发布，站点完全不必预置。 结构为 `{语言: {title, "
 "description, fields: {字段key: {label, placeholder, help, options}}}}`， 其中 "

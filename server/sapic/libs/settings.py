@@ -47,23 +47,28 @@ DEFAULTS = {
     #: 填一个 ``http(s)://[user:pass@]host:port``，留空表示只用直连；
     #: 存储后端的内部地址永远不走代理。
     "upload_fetch_proxy": "",
+    #: 允许在直连失败后使用上述代理的用户标签；空列表表示只有管理员可用。
+    #: 匿名上传永远直连；走代理时地址由代理解析，本站的地址校验看不到，
+    #: 所以这里只授权管理员明确信任的标签。
+    "upload_fetch_proxy_labels": [],
     #: 图片有效期（天）。``default`` 是客户端未指定时给新图设的寿命，
     #: ``max`` 是单图允许申请的上限；两者 0 都表示不启用该规则（默认永久）。
     #: 上限生效后「永久图片」被禁止，未指定时按上限处理。
     "image_expire_default_days": 0,
     "image_expire_max_days": 0,
-    #: 上传只同步写 priority 数值最小的后端（数值越小越优先），其余启用的
-    #: 后端在后台异步补副本。
-    #: 关掉后只保留单副本（省空间/流量），失败也不会影响上传结果。
-    "storage_replica": True,
-    #: 用户标签 → 系统存储后端 id：命中标签的账号，新上传只写指定后端，且不会
-    #: 异步补其它副本。多标签命中不同后端、或目标后端不可用时一律拒绝上传，
-    #: 不悄悄回落默认后端。空字典表示关闭分流；只影响新上传，已有副本与链接不变。
+    #: 兜底上传后端：管理员在「后台设置 → 存储」里单选的系统后端 id。
+    #: 用户标签未命中 label_backend_map 时，新上传写到这里；后端被删/禁用/缺
+    #: 配置时上传一律 503，不悄悄写到别处。``None`` 表示尚未配置。
+    "upload_backend_id": None,
+    #: 用户标签 → 系统存储后端 id：命中标签的账号，新上传只写指定后端。
+    #: 多标签命中不同后端、或目标后端不可用时一律拒绝上传，不悄悄回落默认后端。
+    #: 空字典表示关闭分流；只影响新上传，已有图片与链接不变。
     "label_backend_map": {},
-    #: 对外链接模式。``raw``：所有图片统一给 ``/raw/<sha>``，出口只有一处，
-    #: 防盗链 / IP 访问控制 / 限速才能覆盖全部图片。``direct``：公开图直接给
-    #: 存储直链（少一次跳转，但访问策略得在 CDN 上另配）。
-    "link_mode": "raw",
+    #: 图片访问模式。``direct``（默认）：公开图直接给存储直链；``raw-proxy``：完全代理，
+    #: 对外统一给 ``/raw/<sha>``，由 sapic 转发全部字节；``raw-jump``：对外仍是
+    #: ``/raw/<sha>``，公开图 302 到存储直链、私有图代理。默认直链不经 sapic，
+    #: 防盗链 / IP 访问控制 / 限速得在 CDN/nginx 上另配；要覆盖每次读取请切 ``raw-proxy``。
+    "link_mode": "direct",
     #: ``/raw`` 单客户端限速（次 / 分钟，0 关闭）：图片请求量大，单独一档，
     #: 与 ``api_rate_limit`` 互不影响。
     "raw_rate_limit": 100,
@@ -89,12 +94,6 @@ DEFAULTS = {
     "review_auto_purge": False,
     #: 关闭后只允许 OIDC 等外部身份登录，本地注册与密码登录一并停用。
     "password_login": True,
-    #: 是否允许用户使用自己定义的存储后端（scope=user）。默认关：v2 目前只开放
-    #: 管理员维护的系统后端，该开关与 libs/storage.list_backends 的 scope 判断配套，
-    #: 关着时即使库里有用户后端行也不会被上传链路选中。
-    "allow_user_backends": False,
-    #: 每个用户最多能建几个自定义存储后端。
-    "user_backend_limit": 3,
     #: 全局 API 限速（次 / 分钟 / 客户端，0 表示关闭）；已登录按用户、
     #: 匿名按 IP 计数。计数器在进程内，多 worker 各自计数（见 libs/ratelimit.py）。
     "api_rate_limit": 120,
@@ -124,6 +123,14 @@ DEFAULTS = {
 #: Accepted values of ``upload_filename_mode``; shared with the settings API.
 UPLOAD_FILENAME_MODES = ("original", "hash", "timestamp")
 
+#: Image access modes; shared with the settings API and the delivery layer.
+#: ``raw-proxy`` proxies every byte, ``raw-jump`` redirects public images and
+#: proxies private ones, ``direct`` publishes storage links for public images.
+LINK_MODE_RAW_PROXY = "raw-proxy"
+LINK_MODE_RAW_JUMP = "raw-jump"
+LINK_MODE_DIRECT = "direct"
+LINK_MODES = (LINK_MODE_RAW_PROXY, LINK_MODE_RAW_JUMP, LINK_MODE_DIRECT)
+
 
 def get_setting(key: str, default=None):
     """Read a setting, falling back to built-in defaults."""
@@ -142,3 +149,16 @@ def set_setting(key: str, value):
     row.updated_at = now()
     row.save(only=[Setting.value, Setting.updated_at])
     return row
+
+
+def link_mode() -> str:
+    """Normalised image access mode; unknown values fall back to ``direct``.
+
+    The two-state era stored ``raw`` (full proxying). Keep those existing sites
+    on ``raw-proxy`` after upgrading instead of silently switching their
+    published links to direct storage addresses.
+    """
+    value = str(get_setting("link_mode") or LINK_MODE_DIRECT).strip().lower()
+    if value == "raw":
+        return LINK_MODE_RAW_PROXY
+    return value if value in LINK_MODES else LINK_MODE_DIRECT

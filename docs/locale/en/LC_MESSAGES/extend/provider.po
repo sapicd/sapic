@@ -3,7 +3,6 @@
 # This file is distributed under the same license as the sapic package.
 # FIRST AUTHOR <EMAIL@ADDRESS>, 2026.
 #
-#, fuzzy
 msgid ""
 msgstr ""
 "Project-Id-Version: sapic 2.0.0-pre\n"
@@ -24,7 +23,6 @@ msgid "登录 Provider（`catalog = \"auth\"`）"
 msgstr "Login providers (`catalog = \"auth\"`)"
 
 #: ../../extend/provider.md:3
-#, fuzzy
 msgid "内置的 `oidc` 钩子（OIDC 统一登录）就是按这份契约实现的，第三方包照着实现即可接入， 核心代码不需要改。"
 msgstr ""
 "The built-in `oidc` hook (standard OIDC single sign-on) is implemented "
@@ -215,7 +213,6 @@ msgstr ""
 " with its callback at `/api/v2/auth/oidc/sapic_oauth_github/callback`."
 
 #: ../../extend/provider.md:54
-#, fuzzy
 msgid ""
 "内置 `oidc` 钩子固定用 `/api/v2/auth/oidc` 与 `/api/v2/auth/oidc/callback`； 第三方 "
 "provider 的名字只要不是 `oidc`，就自动落到通用路由，无需核心登记。"
@@ -226,7 +223,6 @@ msgstr ""
 "needed."
 
 #: ../../extend/provider.md:56
-#, fuzzy
 msgid ""
 "**回调地址在后台「钩子 → 配置」页自动显示并可复制**（字段 `callback_url`）： 启用 provider "
 "后打开配置页即可看到，复制去 Provider 控制台登记 Redirect URI。 回调地址由部署域名生成，换域名后要重新登记。"

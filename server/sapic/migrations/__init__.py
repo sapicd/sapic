@@ -28,7 +28,6 @@ from ..models import (
     ALL_MODELS,
     Album,
     Image,
-    MigrationJob,
     Setting,
     StorageBackend,
     User,
@@ -431,9 +430,31 @@ def _v019_rename_passport_hook_to_oidc() -> None:
         row.save(only=[Setting.value, Setting.updated_at])
 
 
+class _LegacyMigrationJob(BaseModel):
+    """Frozen snapshot of the dropped ``migration_jobs`` table (v020 creates it)."""
+
+    source = IntegerField(null=True)
+    target = IntegerField(null=True)
+    delete_source = BooleanField(default=False)
+    status = CharField(max_length=16, default="pending")
+    copied = IntegerField(default=0)
+    moved = IntegerField(default=0)
+    deleted = IntegerField(default=0)
+    skipped = IntegerField(default=0)
+    failed = IntegerField(default=0)
+    errors = JSONTextField(null=True)
+    error = CharField(max_length=255, null=True)
+    created_at = IntegerField(default=now)
+    started_at = IntegerField(null=True)
+    finished_at = IntegerField(null=True)
+
+    class Meta:
+        table_name = "migration_jobs"
+
+
 def _v020_backend_migration_jobs() -> None:
     """Create the durable queue for background replica migrations."""
-    db.create_tables([MigrationJob], safe=True)
+    db.create_tables([_LegacyMigrationJob], safe=True)
 
 
 def _v021_demo_purge_split() -> None:
@@ -469,6 +490,97 @@ def _v022_drop_foreign_keys() -> None:
             pass
 
 
+def _v023_single_backend() -> None:
+    """Collapse the per-image replica table into columns on ``images``.
+
+    Every image now lives on exactly one backend, so object identity and the
+    write state move onto the ``images`` row. Existing replicas are folded in by
+    preferring the primary (then the first) replica, after which the replica and
+    migration tables are dropped. Every step is idempotent: a re-run after a
+    partial failure finds the columns present and the tables already gone.
+    """
+    columns = {column.name for column in db.get_columns("images")}
+    migrator = SchemaMigrator.from_database(db)
+    additions = []
+    if "backend_id" not in columns:
+        additions.append(
+            migrator.add_column("images", "backend_id", IntegerField(null=True))
+        )
+    if "object_key" not in columns:
+        additions.append(
+            migrator.add_column(
+                "images", "object_key", CharField(max_length=512, default="")
+            )
+        )
+    if "object_url" not in columns:
+        additions.append(
+            migrator.add_column("images", "object_url", CharField(max_length=1024, null=True))
+        )
+    if "etag" not in columns:
+        additions.append(migrator.add_column("images", "etag", CharField(max_length=64, null=True)))
+    if "store_state" not in columns:
+        additions.append(
+            migrator.add_column(
+                "images", "store_state", CharField(max_length=16, default="ok")
+            )
+        )
+    if "store_error" not in columns:
+        additions.append(
+            migrator.add_column("images", "store_error", CharField(max_length=255, null=True))
+        )
+    if additions:
+        migrate(*additions)
+
+    #: 每个图片保留一个副本：优先 is_primary，其次按 id 最早；回填后旧的
+    #: 多副本信息不再保留（单副本语义）。
+    if "image_backends" in set(db.get_tables()):
+        rows = db.execute_sql(
+            "SELECT image_id, backend_id, object_key, url, etag, "
+            "CASE WHEN is_primary THEN 0 ELSE 1 END AS rank, id "
+            "FROM image_backends ORDER BY image_id, rank, id"
+        ).fetchall()
+        seen = set()
+        for image_id, backend_id, object_key, url, etag, _rank, _id in rows:
+            if image_id in seen:
+                continue
+            seen.add(image_id)
+            db.execute_sql(
+                "UPDATE images SET backend_id=%s, object_key=%s, object_url=%s, "
+                "etag=%s, store_state='ok' WHERE id=%s",
+                (backend_id, object_key or "", url, etag, image_id),
+            )
+
+    for table in ("image_backends", "user_backends", "migration_jobs"):
+        if table in set(db.get_tables()):
+            try:
+                db.execute_sql('DROP TABLE IF EXISTS "%s"' % table)
+            except Exception:
+                logger.warning("cannot drop table %s", table, exc_info=True)
+
+    #: 旧的上传目标是 priority 最小的启用系统后端；单副本后这个值变成管理员
+    #: 显式配置的 ``upload_backend_id``，升级时按原规则回填，避免老部署上传即 503。
+    if Setting.get_or_none(Setting.key == "upload_backend_id") is None:
+        first = (
+            StorageBackend.select()
+            .where(
+                (StorageBackend.enabled == True)  # noqa: E712
+                & StorageBackend.scope.in_((SCOPE_SYSTEM, "global"))
+            )
+            .order_by(StorageBackend.priority, StorageBackend.id)
+            .first()
+        )
+        if first is None:
+            first = StorageBackend.get_or_none(StorageBackend.name == "local")
+        if first is not None:
+            Setting.create(
+                key="upload_backend_id", value=first.id, updated_at=now()
+            )
+    #: 多副本与用户后端开关已废弃。
+    Setting.delete().where(
+        Setting.key.in_(["storage_replica", "allow_user_backends", "user_backend_limit"])
+    ).execute()
+
+
 MIGRATIONS = [
     (1, "initial", _v001_initial),
     (2, "album_ownership", _v002_album_ownership),
@@ -492,6 +604,7 @@ MIGRATIONS = [
     (20, "backend_migration_jobs", _v020_backend_migration_jobs),
     (21, "demo_purge_split", _v021_demo_purge_split),
     (22, "drop_foreign_keys", _v022_drop_foreign_keys),
+    (23, "single_backend", _v023_single_backend),
 ]
 
 

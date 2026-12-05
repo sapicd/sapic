@@ -6,7 +6,7 @@ from __future__ import annotations
 from flask import Blueprint
 
 from ..libs.mail import mail_ready
-from ..libs.settings import get_setting
+from ..libs.settings import get_setting, link_mode
 from ..utils.web import ok
 from ..version import __version__
 
@@ -44,8 +44,8 @@ def site():
             "image_expire_max_days": int(
                 get_setting("image_expire_max_days", 0) or 0
             ),
-            #: 对外链接模式：``raw`` 时公开图也是 /raw 地址，前端据此解释地址形态。
-            "link_mode": str(get_setting("link_mode") or "raw"),
+            #: 图片访问模式（raw-proxy / raw-jump / direct），前端据此解释地址形态。
+            "link_mode": link_mode(),
             "plaza_enabled": bool(get_setting("plaza_enabled", False)),
             "allow_register": bool(get_setting("allow_register", True)),
             "password_login": bool(get_setting("password_login", True)),

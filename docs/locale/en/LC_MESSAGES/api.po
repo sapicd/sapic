@@ -3,7 +3,6 @@
 # This file is distributed under the same license as the sapic package.
 # FIRST AUTHOR <EMAIL@ADDRESS>, 2026.
 #
-#, fuzzy
 msgid ""
 msgstr ""
 "Project-Id-Version: sapic 2.0.0-pre\n"
@@ -52,15 +51,13 @@ msgstr ""
 "(uploads excepted, they use `multipart/form-data`)."
 
 #: ../../api.md:14
-#, fuzzy
 msgid ""
-"根路径上还有两个不属于 `/api/v2` 的端点：`GET /raw/<sha>`（图片输出，默认就是所有图片的 统一对外地址）与 `GET "
-"/i/<sha>`（旧版直链，跳转到 `/raw/`）。油猴脚本在 `/api/v2/userscript.user.js`。"
+"根路径上还有一个不属于 `/api/v2` 的端点：`GET /raw/<sha>`（图片输出，默认就是所有图片的 统一对外地址；`/i/<sha>` 历史别名已移除）。油猴脚本在 `/api/v2/userscript.user.js`。"
 msgstr ""
-"Two endpoints at the root do not belong to `/api/v2`: `GET /raw/<sha>` "
-"(image output, the fallback for already-published direct links) and `GET "
-"/i/<sha>` (legacy direct links, redirecting to `/raw/`). The userscript "
-"lives at `/api/v2/userscript.user.js`."
+"One endpoint at the root does not belong to `/api/v2`: `GET /raw/<sha>` "
+"(image output, the default public address for all images; the `/i/<sha>` "
+"historical alias has been removed). The userscript lives at "
+"`/api/v2/userscript.user.js`."
 
 #: ../../api.md:17
 msgid "**成功**："
@@ -106,7 +103,6 @@ msgid "限速"
 msgstr "Rate limiting"
 
 #: ../../api.md:45
-#, fuzzy
 msgid ""
 "所有 `/api/` 请求按客户端计数：已登录用户按账号、匿名请求按 IP。默认每分钟 120 次， 可在后台「站点设置 → 系统」的「API "
 "限速」调整，`0` 表示关闭。超限返回 `429`、 `code` 为 `RATE_LIMITED`，并带 `Retry-"
@@ -116,9 +112,8 @@ msgstr ""
 "anonymous requests by IP. The default is 120 per minute; adjust it under "
 "Admin → Site settings → System (\"API rate limit\"), and `0` disables it."
 " Exceeding it returns `429` with `code: RATE_LIMITED` and a `Retry-After`"
-" header in seconds; `GET /api/v2/health` and non-API paths such as "
-"`/raw/` are never counted. Counters live in the process, so a multi-"
-"worker deployment counts separately per worker."
+" header in seconds; `GET /api/v2/health` is never counted. Counters live "
+"in the process, so a multi-worker deployment counts separately per worker."
 
 #: ../../api.md:49
 msgid ""
@@ -170,6 +165,28 @@ msgid "客户端（PicGo / uPic / Typora 等）带不了 CSRF 头，一律用 PA
 msgstr ""
 "Clients (PicGo / uPic / Typora …) cannot send a CSRF header, so they "
 "always use a PAT; setup is in [Quick upload](usage.md)."
+
+#: ../../api.md:67
+msgid ""
+"**图片出口的 URL 令牌**：`<img>`、Markdown 引用与下载器无法设置请求头，此时可在 "
+"`/raw/<sha>` 后附 `?token=sp_xxxxxxxx`（可与 `?thumb=1` 叠加）。它只接受 `read` scope， "
+"`upload` / `write` / `admin` 一律不认；Bearer 访问 `/raw` 同样需要 `read`。 "
+"令牌解析出的用户与会话用户走同一套可见性判断，撤销或过期后立即失效。带 URL 令牌的响应 "
+"强制 `Cache-Control: no-store` 与 `Referrer-Policy: no-referrer`，避免令牌撤销后浏览器 "
+"仍从缓存取到图片。注意 URL 会进访问日志和浏览器历史，能用 `Authorization` 头就别用它。"
+msgstr ""
+"**URL tokens for image access**: `<img>`, Markdown references and "
+"downloaders cannot set request headers, so you can append "
+"`?token=sp_xxxxxxxx` to `/raw/<sha>` (stackable with `?thumb=1`). It "
+"accepts only the `read` scope; `upload`, `write` and `admin` are always "
+"rejected, and Bearer access to `/raw` similarly requires `read`. The user "
+"resolved from the token follows the same visibility rules as the session "
+"user, and revocation or expiry takes effect immediately. Responses "
+"carrying a URL token enforce `Cache-Control: no-store` and `Referrer-"
+"Policy: no-referrer` to prevent the browser from serving cached images "
+"after the token has been revoked. Note that the URL ends up in access "
+"logs and browser history — prefer the `Authorization` header whenever "
+"possible."
 
 #: ../../api.md:66
 msgid "**权限边界**："
@@ -289,13 +306,15 @@ msgstr "`url`"
 msgid ""
 "图片地址，由服务端抓取后入库：**必须是域名**（不接受 `http://1.2.3.4/…` 这类 IP "
 "字面量），**不跟随重定向**（源站返回 3xx 即报错）。站点若配了 "
-"`upload_fetch_proxy`，只有管理员的抓取才会在直连失败后走代理"
+"`upload_fetch_proxy`，管理员与 `upload_fetch_proxy_labels` 授权的标签用户才会在直连失败后走代理；"
+"匿名上传始终直连"
 msgstr ""
 "Image URL, fetched by the server and stored: it **must be a domain** (IP "
 "literals such as `http://1.2.3.4/…` are rejected) and **redirects are not"
 " followed** (a 3xx from the origin is an error). If the site configures "
-"`upload_fetch_proxy`, only administrator fetches fall back to the proxy "
-"after a direct failure"
+"`upload_fetch_proxy`, administrators and signed-in users carrying a tag "
+"listed in `upload_fetch_proxy_labels` fall back to the proxy after a direct "
+"failure; anonymous uploads always connect directly"
 
 #: ../../api.md:37
 msgid "`album_id`"
@@ -535,10 +554,6 @@ msgid "直链"
 msgstr "Direct links"
 
 #: ../../api.md:37
-msgid "`/raw/<sha>`、`/i/<sha>`"
-msgstr "`/raw/<sha>`, `/i/<sha>`"
-
-#: ../../api.md:37
 msgid "已发布图片的公开地址（根路径，不在 `/api/v2` 下）"
 msgstr "Public addresses of published images (root paths, outside `/api/v2`)"
 
@@ -604,18 +619,42 @@ msgstr ""
 
 #: ../../api.md:185
 msgid ""
-"`src` 由站点设置 `link_mode` 决定。默认 `raw`：**所有**图片（含公开图）都是 `/raw/<sha>`，公开图由 "
-"`/raw` 302 到存储直链（`Cache-Control: no-store`），私有图由 `/raw` 鉴权后转发。这样防盗链、IP "
-"访问控制与限速才覆盖全部图片。`link_mode=direct` 时公开图直接给存储直链（后端没配 `domain` 或只有本地副本时仍回落 "
-"`/raw/<sha>`）， 但那些地址脱离本站，规则要在 CDN/nginx 上另配。存储后端 `visibility=private` "
-"（私有读桶）时直链永不对外，所有访问都经 `/raw/<sha>` 由驱动签发临时读地址后转发。"
+"`src` 由站点设置 `link_mode` 决定，共三态（后台标签：直链 / RAW跳转 / RAW代理）： "
+"- `direct`（默认，直链）：公开图直接给存储直链（后端没配 `domain` 或只有本地对象时仍回落 "
+"`/raw/<sha>`），私有图仍走 `/raw`。地址脱离本站后，防盗链 / IP 访问控制 / 限速要在 "
+"CDN/nginx 上另配。 - `raw-jump`：对外仍是 `/raw/<sha>`，但公开图 302 到存储直链（`Cache-Control: no-store`）， "
+"私有图由 `/raw` 鉴权后转发。 - `raw-proxy`（完全代理）：**所有**图片（含公开图）都是 `/raw/<sha>`，字节全部由 sapic "
+"转发，不向浏览器下发存储地址。只有这个形态能让防盗链、IP 访问控制与限速覆盖每次读取。 "
+"存储后端 `visibility=private`（私有读桶）时直链永不对外，所有访问都经 `/raw/<sha>` 由驱动 "
+"签发临时读地址后转发。"
 msgstr ""
+"`src` is set by the site `link_mode`, which has three states (admin labels: "
+"Direct / RAW Jump / RAW Proxy): "
+"- `direct` (default, direct link): public images get the storage direct "
+"link (falling back to `/raw/<sha>` when the backend has no `domain` or "
+"only local objects), while private images still go through `/raw`. After "
+"the address leaves this site, hotlink protection, IP access control and "
+"rate limiting must be configured on the CDN or nginx. "
+"- `raw-jump`: the external address is still `/raw/<sha>`, but public images "
+"are 302-redirected to the storage direct link (`Cache-Control: no-store`), "
+"while private images are proxied through `/raw` after authentication. "
+"- `raw-proxy` (full proxy): **all** images (including public ones) are "
+"`/raw/<sha>`, with every byte forwarded by sapic — the storage address is "
+"never revealed to the browser. Only this mode lets hotlink protection, IP "
+"access control and rate limiting cover every read. "
+"When a storage backend has `visibility=private` (private-read bucket) the "
+"direct link is never exposed externally; every access goes through "
+"`/raw/<sha>` with the driver issuing a temporary read URL and sapic proxying it."
 
-#: ../../api.md:191
+#: ../../api.md:194
 msgid ""
-"列表页的 `thumb` 在 `raw` 模式下是 `/raw/<sha>?thumb=1`，由 `/raw` 在 302 目标上 "
-"追加后端的图片处理后缀；`direct` 模式则直接是「直链 + 后缀」。"
+"列表页的 `thumb` 在 `raw-proxy` / `raw-jump` 模式下是 `/raw/<sha>?thumb=1`，由 `/raw` 在源地址上 "
+"追加后端的图片处理后缀再代理或 302；`direct` 模式则直接是「直链 + 后缀」。"
 msgstr ""
+"The list page `thumb` under `raw-proxy` / `raw-jump` is `/raw/<sha>"
+"?thumb=1`, with `/raw` appending the backend image processing suffix to "
+"the source URL before proxying or 302-redirecting; in `direct` mode "
+"it is simply \"direct link + suffix\"."
 
 #: ../../api.md:193
 msgid ""

@@ -5,7 +5,7 @@ from pathlib import Path
 from sapic.libs import images as images_lib
 from sapic.libs.images import purge_expired
 from sapic.libs.settings import set_setting
-from sapic.models import Image, ImageBackend
+from sapic.models import Image
 from sapic.models.base import now
 
 DAY = 86400
@@ -72,14 +72,13 @@ def test_purge_expired_removes_row_and_file(app, client):
     sha = upload(client, csrf, expire=3600).get_json()["data"]["image"]["sha"]
 
     with app.app_context():
-        replica = ImageBackend.get(ImageBackend.image == Image.get(Image.sha == sha))
-        stored = Path(app.config["STORAGE_DIR"]) / replica.object_key
+        row = Image.get(Image.sha == sha)
+        stored = Path(app.config["STORAGE_DIR"]) / row.object_key
         assert stored.is_file()
 
         expire_now(app, sha)
         assert purge_expired() == 1
         assert Image.get_or_none(Image.sha == sha) is None
-        assert ImageBackend.select().count() == 0
         assert not stored.exists()
 
 

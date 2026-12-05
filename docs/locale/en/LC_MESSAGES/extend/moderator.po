@@ -3,7 +3,6 @@
 # This file is distributed under the same license as the sapic package.
 # FIRST AUTHOR <EMAIL@ADDRESS>, 2026.
 #
-#, fuzzy
 msgid ""
 msgstr ""
 "Project-Id-Version: sapic 2.0.0-pre\n"
@@ -226,7 +225,6 @@ msgid "全部有效且都 `pass` 才算 `pass`。"
 msgstr "only when every hook is valid and says `pass` is the image marked `pass`."
 
 #: ../../extend/moderator.md:62
-#, fuzzy
 msgid ""
 "失败时不会猜 `pass`：宁可多扫一轮，也不放行。没给 `message` 时核心会合成一条 （如 `my_moderator: invalid"
 " verdict 'approved'`），所以后台队列里很少看不到原因； 定时任务页的「上次结果」也会附上最多 3 条失败样例（`sha: "
@@ -475,19 +473,22 @@ msgstr ""
 "example if you do not want to review them."
 
 #: ../../extend/moderator.md:185
-#, fuzzy
 msgid ""
-"`block` 收口的是**本站入口**（`/raw` 的匿名访问、公开列表、广场），不是\"内容撤回\"： 默认 `link_mode=raw`"
-" 时 `src` 就是 `/raw`，拦截后该地址立即 403；但若切到 `link_mode=direct`， "
-"公有读桶里那条对象仍可被直接访问，彻底撤回只能由管理员 `purge`（删对象）或调整桶权限。 要强约束就保持默认模式，或把后端设成 "
+"`block` 收口的是**本站入口**（`/raw` 的匿名访问、公开列表、广场），不是\"内容撤回\"： "
+"默认 `link_mode=direct` 时公开图的 `src` 就是存储直链，公有读桶里那条对象仍可被直接访问； "
+"切到 `link_mode=raw-proxy`（完全代理）后 `src` 变成 `/raw`，拦截才会立即 403。彻底撤回只能由 "
+"管理员 `purge`（删对象）或调整桶权限。要强约束就切 `raw-proxy`，或把后端设成 "
 "`visibility=private`，所有读取都走 `/raw`。"
 msgstr ""
 "`block` closes off **this site's entry points** (anonymous `/raw`, public"
-" lists, the plaza); it is not a “content retraction”: with a public-read "
-"bucket the CDN link in `src` still works, so a full retraction needs an "
-"admin `purge` (delete the object) or a bucket policy change. For a hard "
-"guarantee set the backend to `visibility=private` and route every read "
-"through `/raw`."
+" lists, the plaza); it is not a “content retraction”: with the default "
+"`link_mode=direct`, a public image's `src` is the storage direct link, so"
+" the object in a public-read bucket is still directly accessible. Switching"
+" to `link_mode=raw-proxy` (full proxy) makes `src` become `/raw`, and "
+"blocking then immediately results in 403. A full retraction still needs an"
+" admin `purge` (delete the object) or a bucket policy change. For a hard "
+"guarantee, switch to `raw-proxy` or set the backend to "
+"`visibility=private` and route every read through `/raw`."
 
 #~ msgid "失败时不会猜 `pass`：宁可多扫一轮，也不放行。"
 #~ msgstr ""

@@ -1,5 +1,5 @@
 <script setup>
-import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
+import { computed, onMounted, reactive, ref } from 'vue'
 
 import { api, errorMessage } from '@/api/client'
 import { hookText, nodeText } from '@/components/hook/text'
@@ -12,14 +12,6 @@ const saving = ref(false)
 const toggling = ref(0)
 const checking = ref(0)
 const checkingForm = ref(false)
-const migrating = ref(0)
-const migrateDialog = ref(false)
-const migrateRow = ref(null)
-const migrateTarget = ref(null)
-//: 默认只复制、保留源站；用户明确勾选后才删除源对象。
-const migrateDeleteSource = ref(false)
-const migrationJob = ref(null)
-let migrationTimer = null
 
 const dialog = ref(false)
 const form = reactive({
@@ -34,9 +26,6 @@ const form = reactive({
 const editing = computed(() => form.id !== null)
 const fields = computed(
   () => drivers.value.find((item) => item.name === form.hook_name)?.fields || [],
-)
-const migrateOptions = computed(() =>
-  items.value.filter((item) => item.id !== migrateRow.value?.id),
 )
 //: 驱动没有 upimg_url 时只能当公开后端用，后端保存时也会拒绝。
 const driverPrivateReadable = computed(
@@ -200,90 +189,7 @@ async function remove(row) {
   }
 }
 
-function openMigrate(row) {
-  if (!row.replicas) {
-    ElMessage.info(t('backends.migrateEmpty'))
-    return
-  }
-  migrateRow.value = row
-  migrateTarget.value = null
-  migrateDeleteSource.value = false
-  migrateDialog.value = true
-}
-
-function stopPolling() {
-  if (migrationTimer !== null) {
-    clearTimeout(migrationTimer)
-    migrationTimer = null
-  }
-}
-
-function finishMigration(status, job) {
-  migrationJob.value = null
-  migrating.value = 0
-  load()
-  if (status === 'done') {
-    ElMessage.success(
-      t('backends.migrateSuccess', {
-        copied: job?.copied ?? 0,
-        moved: job?.moved ?? 0,
-        deleted: job?.deleted ?? 0,
-        skipped: job?.skipped ?? 0,
-        failed: job?.failed ?? 0,
-      })
-    )
-  } else {
-    ElMessage.error(
-      t('backends.migrateFailedDetail', {
-        error: job?.error || t('backends.migrateFailed'),
-      })
-    )
-  }
-}
-
-async function pollMigration() {
-  migrationTimer = null
-  if (!migrationJob.value) return
-  try {
-    const job = await api.get(`/backends/migrations/${migrationJob.value}`)
-    if (job?.status === 'pending' || job?.status === 'running') {
-      migrationTimer = setTimeout(pollMigration, 2000)
-      return
-    }
-    finishMigration(job?.status, job)
-  } catch (error) {
-    migrationJob.value = null
-    migrating.value = 0
-    ElMessage.error(errorMessage(error, t('backends.migrateFailed')))
-  }
-}
-
-async function confirmMigrate() {
-  if (!migrateTarget.value) {
-    ElMessage.warning(t('backends.migrateTargetPlaceholder'))
-    return
-  }
-  migrating.value = migrateRow.value.id
-  try {
-    const result = await api.post(`/backends/${migrateRow.value.id}/migrate`, {
-      json: {
-        target: migrateTarget.value,
-        delete_source: migrateDeleteSource.value,
-      },
-    })
-    if (!result?.id) throw new Error('missing migration id')
-    migrationJob.value = result.id
-    migrateDialog.value = false
-    ElMessage.info(t('backends.migrateSubmitted'))
-    migrationTimer = setTimeout(pollMigration, 1500)
-  } catch (error) {
-    migrating.value = 0
-    ElMessage.error(errorMessage(error, t('backends.migrateFailed')))
-  }
-}
-
 onMounted(load)
-onBeforeUnmount(stopPolling)
 </script>
 
 <template>
@@ -305,7 +211,7 @@ onBeforeUnmount(stopPolling)
         <el-table-column :label="t('backends.name')" min-width="140">
           <template #default="{ row }">
             <span>{{ row.name }}</span>
-            <el-tag v-if="row.in_use" size="small" type="success" effect="plain" style="margin-left: 6px">
+            <el-tag v-if="row.default" size="small" type="success" effect="plain" style="margin-left: 6px">
               {{ t('backends.currentWrite') }}
             </el-tag>
             <el-tag
@@ -347,10 +253,10 @@ onBeforeUnmount(stopPolling)
             </el-tooltip>
           </template>
         </el-table-column>
-        <el-table-column :label="t('backends.replicas')" width="70">
+        <el-table-column :label="t('backends.images')" width="70">
           <template #default="{ row }">
-            <el-tooltip :content="t('backends.replicaTooltip')" placement="top">
-              <span>{{ row.replicas }}</span>
+            <el-tooltip :content="t('backends.imagesTooltip')" placement="top">
+              <span>{{ row.images }}</span>
             </el-tooltip>
           </template>
         </el-table-column>
@@ -366,7 +272,7 @@ onBeforeUnmount(stopPolling)
             />
           </template>
         </el-table-column>
-        <el-table-column :label="t('common.actions')" width="300">
+        <el-table-column :label="t('common.actions')" width="240">
           <template #default="{ row }">
             <el-button link size="small" :disabled="!row.enabled" @click="move(row, -1)">
               {{ t('backends.moveUp') }}
@@ -383,16 +289,6 @@ onBeforeUnmount(stopPolling)
               {{ t('backends.check') }}
             </el-button>
             <el-button link type="primary" size="small" @click="openEdit(row)">{{ t('backends.config') }}</el-button>
-            <el-button
-              v-if="row.replicas"
-              link
-              size="small"
-              type="warning"
-              :loading="migrating === row.id"
-              @click="openMigrate(row)"
-            >
-              {{ t('backends.migrate') }}
-            </el-button>
             <el-button link type="danger" size="small" @click="remove(row)">{{ t('common.delete') }}</el-button>
           </template>
         </el-table-column>
@@ -475,42 +371,5 @@ onBeforeUnmount(stopPolling)
       </template>
     </el-dialog>
 
-    <el-dialog v-model="migrateDialog" :title="t('backends.migrateTitle')" width="480px">
-      <el-alert type="info" :closable="false" style="margin-bottom: 16px">
-        {{ t('backends.migrateHint') }}
-      </el-alert>
-      <p v-if="migrateRow" class="hint">
-        {{ t('backends.migrateConfirm', { name: migrateRow.name, count: migrateRow.replicas }) }}
-      </p>
-      <el-select
-        v-model="migrateTarget"
-        :placeholder="t('backends.migrateTargetPlaceholder')"
-        style="width: 100%"
-      >
-        <el-option
-          v-for="item in migrateOptions"
-          :key="item.id"
-          :label="item.name"
-          :value="item.id"
-        />
-      </el-select>
-      <div class="migrate-delete-source">
-        <el-switch v-model="migrateDeleteSource" />
-        <span>{{ t('backends.migrateDeleteSource') }}</span>
-      </div>
-      <p class="hint">
-        {{ t('backends.migrateDeleteSourceHint') }}
-      </p>
-      <template #footer>
-        <el-button @click="migrateDialog = false">{{ t('common.cancel') }}</el-button>
-        <el-button
-          type="primary"
-          :loading="migrating === migrateRow?.id"
-          @click="confirmMigrate"
-        >
-          {{ t('backends.migrate') }}
-        </el-button>
-      </template>
-    </el-dialog>
   </div>
 </template>

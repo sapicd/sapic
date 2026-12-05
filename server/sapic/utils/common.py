@@ -22,6 +22,28 @@ MAX_ALLOW_HOSTS = 32
 #: 单个 host 标签：字母数字开头结尾，中间允许连字符。
 _HOST_LABEL_RE = re.compile(r"^[a-z0-9]([a-z0-9-]*[a-z0-9])?$")
 
+#: 保留标签：新注册账号不带标签，在展示、筛选和按标签授权时都归入这一组；
+#: 显式打了 ``default`` 标签的账号与它完全等价，所以别名只在这里定义一次。
+DEFAULT_LABEL = "default"
+
+
+def effective_labels(raw) -> set[str]:
+    """Tags that count for display and grants (lower-cased).
+
+    An untagged account belongs to the ``default`` group; an explicit
+    ``default`` tag is kept so both kinds of account behave identically.
+    """
+    if not isinstance(raw, (list, tuple, set)):
+        return {DEFAULT_LABEL}
+    labels = {
+        item.strip().lower()
+        for item in raw
+        if isinstance(item, str) and item.strip()
+    }
+    if not labels:
+        labels.add(DEFAULT_LABEL)
+    return labels
+
 
 def encode_cursor(*values) -> str:
     """Encode pagination cursor values into an opaque string."""

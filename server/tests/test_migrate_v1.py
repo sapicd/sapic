@@ -11,8 +11,8 @@ from werkzeug.security import generate_password_hash
 
 from sapic.libs.hook import get_hook_manager
 from sapic.libs.settings import set_setting
-from sapic.libs.storage import list_backends
-from sapic.models import Album, Image, ImageBackend, StorageBackend, User, now
+from sapic.libs.storage import enabled_backend_dicts
+from sapic.models import Album, Image, StorageBackend, User, now
 
 TOOL = Path(__file__).resolve().parents[2] / "tools" / "migrate_v1_to_v2.py"
 SPEC = importlib.util.spec_from_file_location("migrate_v1_to_v2", TOOL)
@@ -92,8 +92,8 @@ def use_cloud_backend(monkeypatch, domain="https://cdn.example.com"):
     )
     monkeypatch.setattr(
         MIGRATE,
-        "list_backends",
-        lambda user=None: [
+        "enabled_backend_dicts",
+        lambda: [
             {
                 "id": 2,
                 "name": "upyun",
@@ -131,12 +131,11 @@ def test_migrates_user_album_and_image(app, tmp_path):
         assert image.visibility == "public"
         assert image.source_url is None
 
-        replica = ImageBackend.get(ImageBackend.image == image)
-        assert replica.state == "ok"
-        assert replica.is_primary is True
-        assert replica.object_key.startswith("alice/")
+        assert image.store_state == "ok"
+        assert image.backend_id is not None
+        assert image.object_key.startswith("alice/")
 
-        stored = Path(app.config["STORAGE_DIR"]) / replica.object_key
+        stored = Path(app.config["STORAGE_DIR"]) / image.object_key
         assert stored.read_bytes() == b"fake-image-bytes"
 
 
@@ -226,7 +225,7 @@ def test_sender_meta_normalizes_keys_and_reads_content_length():
 
 
 def test_bucket_objects_are_adopted_instead_of_external(app, tmp_path, monkeypatch):
-    """v1 用又拍云/七牛时字节还在 bucket 里：登记副本，不能降级成外链。"""
+    """v1 用又拍云/七牛时字节还在 bucket 里：登记对象归属，不能降级成外链。"""
     src = "https://cdn.example.com/sapic/2024/01/02/photo.png"
     #: 主后端是云存储：配置里有公开域名，对象已经在同一个 bucket 里。
     use_cloud_backend(monkeypatch)
@@ -240,20 +239,18 @@ def test_bucket_objects_are_adopted_instead_of_external(app, tmp_path, monkeypat
         assert not migrator.failures
 
         image = Image.get(Image.sha == SHA)
-        #: 不再是外链：字节归副本管，删除会真正删掉对象。
+        #: 不再是外链：归属写进图片行，删除会真正删掉对象。
         assert image.source_url is None
         #: v1 的 ``senders`` 里记了大小/尺寸，不能再显示 0 B / 未知。
         assert image.size == 20480
         assert image.mime == "image/png"
         assert (image.width, image.height) == (1920, 1080)
 
-        replica = ImageBackend.get(ImageBackend.image == image)
-        assert replica.object_key == "/sapic/2024/01/02/photo.png"
-        assert replica.url == src
-        assert replica.state == "ok"
-        assert replica.is_primary is True
-        assert replica.size == 20480
-        assert replica.etag == "5Q0Zt9eGjKk="
+        assert image.object_key == "/sapic/2024/01/02/photo.png"
+        assert image.object_url == src
+        assert image.store_state == "ok"
+        assert image.size == 20480
+        assert image.etag == "5Q0Zt9eGjKk="
 
 
 def test_refresh_external_backfills_metadata_of_adopted_rows(app, tmp_path, monkeypatch):
@@ -280,14 +277,12 @@ def test_refresh_external_backfills_metadata_of_adopted_rows(app, tmp_path, monk
         image = Image.get(Image.sha == SHA)
         assert (image.size, image.mime) == (20480, "image/png")
         assert (image.width, image.height) == (1920, 1080)
-        #: 副本没有重复创建。
-        assert (
-            ImageBackend.select().where(ImageBackend.image == image).count() == 1
-        )
+        #: 归属没被重复改写。
+        assert image.object_key == "/sapic/2024/01/02/photo.png"
 
 
 def test_refresh_external_repairs_previous_runs(app, tmp_path, monkeypatch):
-    """之前记成外链的行，配上域名 + ``--refresh-external`` 后能补成副本。"""
+    """之前记成外链的行，配上域名 + ``--refresh-external`` 后能补成已落盘对象。"""
     src = "https://cdn.example.com/sapic/2024/01/02/photo.png"
     data = payload({"src": src})
 
@@ -308,7 +303,7 @@ def test_refresh_external_repairs_previous_runs(app, tmp_path, monkeypatch):
         assert skipped.unmatched and SHA in skipped.unmatched[0]
         assert Image.get(Image.sha == SHA).source_url == src
 
-    #: 第二遍补上域名：外链升级成 ok 副本，``source_url`` 清掉。
+    #: 第二遍补上域名：外链升级成已落盘对象，``source_url`` 清掉。
     use_cloud_backend(monkeypatch)
     with app.app_context():
         stats = MIGRATE.Migrator(
@@ -318,9 +313,8 @@ def test_refresh_external_repairs_previous_runs(app, tmp_path, monkeypatch):
         assert stats["images_adopted"] == 1
         image = Image.get(Image.sha == SHA)
         assert image.source_url is None
-        replica = ImageBackend.get(ImageBackend.image == image)
-        assert replica.object_key == "/sapic/2024/01/02/photo.png"
-        assert replica.state == "ok"
+        assert image.object_key == "/sapic/2024/01/02/photo.png"
+        assert image.store_state == "ok"
 
 
 def test_missing_file_falls_back_to_external_link(app, tmp_path):
@@ -331,7 +325,7 @@ def test_missing_file_falls_back_to_external_link(app, tmp_path):
     with app.app_context():
         image = Image.get(Image.sha == SHA)
         assert image.source_url.endswith("/photo.png")
-        assert ImageBackend.select().where(ImageBackend.image == image).count() == 0
+        assert image.backend_id is None
 
 
 def test_images_migrate_without_a_local_upload_dir(app, tmp_path, monkeypatch):
@@ -364,7 +358,7 @@ def test_no_local_dir_still_keeps_unreachable_images_as_external(app, tmp_path):
 
 
 def test_adoption_follows_the_backend_that_owns_the_bucket(app, tmp_path):
-    """本机后端排在前面时，云上对象的副本仍要挂在云后端，否则删除删不到。"""
+    """本机后端排在前面时，云上对象仍要挂在云后端，否则删除删不到。"""
     src = "https://cdn.example.com/sapic/2024/01/02/photo.png"
     with app.app_context():
         set_setting("hooks_state", {"up2upyun": True})
@@ -398,16 +392,13 @@ def test_adoption_follows_the_backend_that_owns_the_bucket(app, tmp_path):
         assert stats["images_external"] == 0
         image = Image.get(Image.sha == SHA)
         assert image.source_url is None
-        replica = ImageBackend.get(ImageBackend.image == image)
-        assert replica.backend_id == cloud.id
-        assert replica.object_key == "/sapic/2024/01/02/photo.png"
-        assert replica.url == src
-        assert replica.state == "ok"
-        #: 上传主后端仍是本地，所以它不是主副本。
-        assert replica.is_primary is False
+        assert image.backend_id == cloud.id
+        assert image.object_key == "/sapic/2024/01/02/photo.png"
+        assert image.object_url == src
+        assert image.store_state == "ok"
 
 
-def test_refresh_reattaches_a_replica_left_on_the_wrong_backend(app, tmp_path):
+def test_refresh_reattaches_an_object_left_on_the_wrong_backend(app, tmp_path):
     """早期版本把云上对象挂在了本机后端上：重跑 refresh 要改写归属。"""
     src = "https://cdn.example.com/sapic/2024/01/02/photo.png"
     with app.app_context():
@@ -435,23 +426,24 @@ def test_refresh_reattaches_a_replica_left_on_the_wrong_backend(app, tmp_path):
         )
 
         image = Image.get(Image.sha == SHA)
-        replica = ImageBackend.get(ImageBackend.image == image)
         local = StorageBackend.get(StorageBackend.hook_name == "up2local")
-        #: 模拟旧数据：副本指向本地后端，key 却是 bucket 里的路径。
-        ImageBackend.update(backend=local.id).where(
-            ImageBackend.id == replica.id
+        #: 模拟旧数据：对象被挂在本机后端上，key 却是 bucket 里的路径。
+        #: 早期采纳还会把 source_url 清空，所以修复不能只依赖它。
+        Image.update(backend_id=local.id, source_url=None).where(
+            Image.id == image.id
         ).execute()
-        #: 早期采纳会把 source_url 清空，所以修复不能只依赖它。
-        Image.update(source_url=None).where(Image.id == image.id).execute()
 
         stats = MIGRATE.Migrator(
             make_args(tmp_path, refresh_external=True)
         ).run(data["users"].items(), data["images"])
 
         assert stats["images_adopted"] == 1
-        fixed = ImageBackend.get(ImageBackend.image == image)
+        fixed = Image.get(Image.id == image.id)
         assert fixed.backend_id == cloud.id
-        assert fixed.url == src
+        assert fixed.object_key == "/sapic/2024/01/02/photo.png"
+        assert fixed.object_url == src
+        assert fixed.source_url is None
+        assert fixed.store_state == "ok"
 
 
 def test_dry_run_writes_nothing(app, tmp_path):
@@ -483,6 +475,11 @@ def test_ttl_becomes_expire_at(app, tmp_path):
         assert image.expire_at is not None
 
 
-def test_primary_backend_is_required(app, tmp_path):
+def test_primary_backend_is_required(app, tmp_path, monkeypatch):
+    """没有启用的后端时直接退出，不能写出没有归属的对象。"""
+    monkeypatch.setattr(MIGRATE, "enabled_backend_dicts", lambda: [])
     with app.app_context():
-        assert list_backends(None)
+        with pytest.raises(SystemExit, match="no enabled storage backend"):
+            MIGRATE.Migrator(make_args(tmp_path, skip_users=True)).run(
+                iter(()), payload()["images"]
+            )

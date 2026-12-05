@@ -22,6 +22,10 @@ const STATUS_FILTERS = computed(() => [
   { label: t('users.statusRejected'), value: -2 },
 ])
 
+//: 与后端 DEFAULT_LABEL 一致：新账号不落标签，展示与按标签授权都归入 default 组。
+const DEFAULT_LABEL = 'default'
+const displayLabels = (row) => (row.labels?.length ? row.labels : [DEFAULT_LABEL])
+
 const session = useSessionStore()
 
 //: 每页数量选项：默认 15 位用户，页码器上可切换。
@@ -47,6 +51,13 @@ const labelDraft = ref([])
 const labelSaving = ref(false)
 
 const pendingHint = computed(() => counts.value.pending > 0 && counts.value.pending)
+
+//: 批量操作按选中用户的类型决定显示哪些按钮。
+const hasPending = computed(() => selected.value.some(u => u.status === -1))
+const hasActive = computed(() => selected.value.some(u => u.status === 1))
+const hasInactive = computed(() => selected.value.some(u => u.status === 0 || u.status === -2))
+const hasNonAdmin = computed(() => selected.value.some(u => !u.is_admin))
+const hasAdmin = computed(() => selected.value.some(u => u.is_admin))
 
 function metaOf(status) {
   return STATUS_META.value[String(status)] || { label: t('common.unknown'), type: 'info' }
@@ -113,85 +124,151 @@ async function refreshCounts() {
   }
 }
 
-async function patch(user, payload, message) {
-  try {
-    const data = await api.patch(`/users/${user.id}`, { json: payload })
-    Object.assign(user, data?.user || {})
-    //: 审核/禁用会改变待审核数量，就地刷新角标，不重置当前列表位置。
-    if ('status' in payload) refreshCounts()
-    ElMessage.success(message)
-  } catch (error) {
-    ElMessage.error(errorMessage(error, t('users.actionFailed')))
-  }
-}
-
-function enable(user) {
-  patch(user, { status: 1 }, t('users.enabled'))
-}
-
-function approve(user) {
-  patch(user, { status: 1 }, t('users.approved'))
-}
-
 //: 拒绝理由会写进通知邮件，所以先收集再提交，而不是一键拒绝。
 const rejectDialog = ref(false)
 const rejectReason = ref('')
-const rejecting = ref(null)
+const rejecting = ref([])
 
-function reject(user) {
-  rejecting.value = user
+async function confirmReject() {
+  if (!rejecting.value.length) return
+  let success = 0
+  for (const user of rejecting.value) {
+    try {
+      await api.patch(`/users/${user.id}`, {
+        json: { status: -2, reason: rejectReason.value.trim() },
+      })
+      Object.assign(user, { status: -2, status_reason: rejectReason.value.trim() })
+      success++
+    } catch (e) {
+      //: 单个失败跳过，继续处理其余用户。
+    }
+  }
+  rejectDialog.value = false
+  if (success) {
+    refreshCounts()
+    ElMessage.success(t('users.batchRejected', { n: success }))
+  }
+}
+
+//: ---------- 批量操作 ----------
+
+async function _batchPatch(filterFn, payload, okMsg) {
+  const targets = selected.value.filter(filterFn)
+  if (!targets.length) return
+  let success = 0
+  for (const user of targets) {
+    try {
+      const data = await api.patch(`/users/${user.id}`, { json: payload })
+      Object.assign(user, data?.user || {})
+      success++
+    } catch (e) {
+      //: 单个失败跳过，继续处理其余。
+    }
+  }
+  if (success) {
+    if ('status' in payload) refreshCounts()
+    ElMessage.success(okMsg.replace('{n}', String(success)))
+  }
+}
+
+function batchApprove() {
+  _batchPatch(
+    u => u.status === -1 && !isSelf(u),
+    { status: 1 },
+    t('users.batchApproved'),
+  )
+}
+
+function batchReject() {
+  const targets = selected.value.filter(u => u.status === -1 && !isSelf(u))
+  if (!targets.length) return
+  rejecting.value = targets
   rejectReason.value = ''
   rejectDialog.value = true
 }
 
-async function confirmReject() {
-  if (!rejecting.value) return
-  await patch(
-    rejecting.value,
-    { status: -2, reason: rejectReason.value.trim() },
-    t('users.rejectedMsg'),
+function batchDisable() {
+  _batchPatch(
+    u => u.status === 1 && !isSelf(u),
+    { status: 0 },
+    t('users.batchDisabled'),
   )
-  rejectDialog.value = false
 }
 
-function disable(user) {
-  patch(user, { status: 0 }, t('users.disabled'))
+function batchEnable() {
+  _batchPatch(
+    u => u.status !== 1 && u.status !== -1 && !isSelf(u),
+    { status: 1 },
+    t('users.batchEnabled'),
+  )
 }
 
-function grantAdmin(user) {
-  patch(user, { is_admin: true }, t('users.adminGranted'))
+function batchGrantAdmin() {
+  _batchPatch(
+    u => !u.is_admin && !isSelf(u),
+    { is_admin: true },
+    t('users.batchAdminGranted'),
+  )
 }
 
-async function revokeAdmin(user) {
+async function batchRevokeAdmin() {
+  const targets = selected.value.filter(u => u.is_admin && !isSelf(u))
+  if (!targets.length) return
   try {
     await ElMessageBox.confirm(
-      t('users.adminRevokeConfirm', { name: user.nickname || user.username }),
-      t('users.adminRevokeTitle'),
+      t('users.batchAdminRevokeConfirm', { n: targets.length }),
+      t('users.batchAdminRevokeTitle'),
       { type: 'warning' },
     )
-  } catch (error) {
+  } catch (e) {
     return
   }
-  patch(user, { is_admin: false }, t('users.adminRevoked'))
+  await _batchPatch(
+    u => u.is_admin && !isSelf(u),
+    { is_admin: false },
+    t('users.batchAdminRevoked'),
+  )
 }
 
-async function remove(user) {
+async function batchRemove() {
+  const targets = selected.value.filter(u => !isSelf(u))
+  if (!targets.length) return
   try {
     await ElMessageBox.confirm(
-      t('users.deleteConfirm', { name: user.nickname || user.username }),
-      t('users.deleteTitle'),
+      t('users.batchDeleteConfirm', { n: targets.length }),
+      t('users.batchDeleteTitle'),
       { type: 'warning', confirmButtonText: t('common.delete') },
     )
-  } catch (error) {
+  } catch (e) {
     return
   }
-  try {
-    await api.del(`/users/${user.id}`)
-    await reload()
-    ElMessage.success(t('users.deleted'))
-  } catch (error) {
-    ElMessage.error(errorMessage(error, t('users.deleteFailed')))
+  let success = 0
+  for (const user of targets) {
+    try {
+      await api.del(`/users/${user.id}`)
+      success++
+    } catch (e) {
+      //: 单个失败跳过。
+    }
   }
+  if (success) {
+    await reload()
+    ElMessage.success(t('users.batchDeleted', { n: success }))
+  }
+}
+
+function onBatchCommand(command) {
+  const actions = {
+    labels: () => openLabels(selected.value),
+    approve: batchApprove,
+    reject: batchReject,
+    disable: batchDisable,
+    enable: batchEnable,
+    grantAdmin: batchGrantAdmin,
+    revokeAdmin: batchRevokeAdmin,
+    remove: batchRemove,
+  }
+  actions[command]?.()
 }
 
 function onSelectionChange(rows) {
@@ -285,14 +362,38 @@ onMounted(() => loadUsers(1))
               @clear="search"
             />
             <el-button size="small" type="primary" @click="search">{{ t('common.search') }}</el-button>
-            <el-button
-              v-if="selected.length"
-              size="small"
-              type="success"
-              @click="openLabels(selected)"
-            >
-              {{ t('users.batchLabels', { n: selected.length }) }}
-            </el-button>
+            <el-dropdown trigger="click" @command="onBatchCommand" :disabled="!selected.length">
+              <el-button size="small" type="primary" :disabled="!selected.length">
+                {{ selected.length ? t('users.batchMenu', { n: selected.length }) : t('users.batchMenuEmpty') }}
+                <el-icon class="el-icon--right"><arrow-down /></el-icon>
+              </el-button>
+              <template #dropdown>
+                <el-dropdown-menu>
+                  <el-dropdown-item command="labels">{{ t('users.batchLabels') }}</el-dropdown-item>
+                  <el-dropdown-item v-if="hasPending" command="approve" divided>
+                    {{ t('users.batchApprove') }}
+                  </el-dropdown-item>
+                  <el-dropdown-item v-if="hasPending" command="reject">
+                    {{ t('users.batchReject') }}
+                  </el-dropdown-item>
+                  <el-dropdown-item v-if="hasActive" command="disable" divided>
+                    {{ t('users.batchDisable') }}
+                  </el-dropdown-item>
+                  <el-dropdown-item v-if="hasInactive" command="enable">
+                    {{ t('users.batchEnable') }}
+                  </el-dropdown-item>
+                  <el-dropdown-item v-if="hasNonAdmin" command="grantAdmin" divided>
+                    {{ t('users.batchGrantAdmin') }}
+                  </el-dropdown-item>
+                  <el-dropdown-item v-if="hasAdmin" command="revokeAdmin">
+                    {{ t('users.batchRevokeAdmin') }}
+                  </el-dropdown-item>
+                  <el-dropdown-item command="remove" divided>
+                    <span class="batch-danger">{{ t('users.batchDelete') }}</span>
+                  </el-dropdown-item>
+                </el-dropdown-menu>
+              </template>
+            </el-dropdown>
           </div>
         </div>
       </template>
@@ -325,16 +426,13 @@ onMounted(() => loadUsers(1))
           <template #default="{ row }">
             <div class="user-labels">
               <el-tag
-                v-for="label in row.labels || []"
+                v-for="label in displayLabels(row)"
                 :key="label"
                 size="small"
                 effect="plain"
               >
                 {{ label }}
               </el-tag>
-              <span v-if="!(row.labels || []).length" class="user-cell__nick">
-                {{ t('users.labelEmpty') }}
-              </span>
             </div>
           </template>
         </el-table-column>
@@ -364,52 +462,6 @@ onMounted(() => loadUsers(1))
         </el-table-column>
         <el-table-column :label="t('users.columnRegisteredAt')" width="162">
           <template #default="{ row }">{{ formatTime(row.created_at) }}</template>
-        </el-table-column>
-        <el-table-column :label="t('users.columnActions')" width="250" align="left">
-          <template #default="{ row }">
-            <el-button link type="info" size="small" @click="openLabels([row])">
-              {{ t('users.manageLabels') }}
-            </el-button>
-            <template v-if="!isSelf(row)">
-              <template v-if="row.status === -1">
-                <el-button link type="success" size="small" @click="approve(row)">
-                  {{ t('users.approve') }}
-                </el-button>
-                <el-button link type="danger" size="small" @click="reject(row)">
-                  {{ t('users.reject') }}
-                </el-button>
-              </template>
-              <el-button
-                v-else-if="row.status === 1"
-                link
-                type="warning"
-                size="small"
-                @click="disable(row)"
-              >
-                {{ t('users.disable') }}
-              </el-button>
-              <el-button v-else link type="success" size="small" @click="enable(row)">
-                {{ t('users.enable') }}
-              </el-button>
-
-              <el-button
-                v-if="!row.is_admin"
-                link
-                type="primary"
-                size="small"
-                @click="grantAdmin(row)"
-              >
-                {{ t('users.grantAdmin') }}
-              </el-button>
-              <el-button v-else link type="danger" size="small" @click="revokeAdmin(row)">
-                {{ t('users.revokeAdmin') }}
-              </el-button>
-              <el-button link type="danger" size="small" @click="remove(row)">
-                {{ t('common.delete') }}
-              </el-button>
-            </template>
-            <span v-else class="user-cell__nick">{{ t('users.currentAccount') }}</span>
-          </template>
         </el-table-column>
         <template #empty>
           <el-empty :description="t('users.empty')" :image-size="60" />
@@ -488,5 +540,9 @@ onMounted(() => loadUsers(1))
   display: flex;
   flex-wrap: wrap;
   gap: 4px;
+}
+
+.batch-danger {
+  color: var(--el-color-danger);
 }
 </style>

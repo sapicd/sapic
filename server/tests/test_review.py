@@ -9,11 +9,10 @@ from peewee import JOIN
 from sapic.libs.images import public_condition
 from sapic.libs.review import review_pending
 from sapic.libs.settings import set_setting
-from sapic.libs.storage import replicas_for
 from sapic.models import Album
 from sapic.models.album import VISIBILITY_PRIVATE
 from sapic.models.image import REVIEW_BLOCK, REVIEW_PASS, Image
-from sapic.models.storage import ImageBackend
+from sapic.models.storage import StorageBackend
 from sapic.models.user import User
 
 
@@ -230,7 +229,7 @@ def test_invalid_verdict_records_why(app, client, monkeypatch):
 
 
 def test_payload_hands_the_hook_a_public_url(app, client, monkeypatch):
-    #: 配了对外基址时优先用它拼 /raw，而不是副本直链。
+    #: 配了对外基址时优先用它拼 /raw，而不是后端对象直链。
     monkeypatch.setitem(app.config, "EXTERNAL_BASE_URL", "https://img.example.com")
     csrf = register_and_login(client)
     sha = upload(client, csrf).get_json()["data"]["image"]["sha"]
@@ -256,9 +255,8 @@ def test_payload_exposes_direct_url_without_changing_legacy_url(
     sha = upload(client, csrf).get_json()["data"]["image"]["sha"]
     with app.app_context():
         image = Image.get(Image.sha == sha)
-        replica = replicas_for(image)[0]
-        replica.url = "https://cdn.example.test/files/photo.png"
-        replica.save(only=[ImageBackend.url])
+        image.object_url = "https://cdn.example.test/files/photo.png"
+        image.save(only=[Image.object_url])
     manager = use_manager(monkeypatch, verdict="pass")
 
     with app.app_context():
@@ -272,16 +270,13 @@ def test_payload_exposes_direct_url_without_changing_legacy_url(
 
 def test_payload_exposes_thumbnail_url(app, client, monkeypatch):
     monkeypatch.setitem(app.config, "EXTERNAL_BASE_URL", "https://img.example.com")
-    from sapic.models.storage import StorageBackend
-
     csrf = register_and_login(client)
     sha = upload(client, csrf).get_json()["data"]["image"]["sha"]
     with app.app_context():
         image = Image.get(Image.sha == sha)
-        replica = replicas_for(image)[0]
-        replica.url = "https://cdn.example.test/files/photo.png"
-        replica.save(only=[ImageBackend.url])
-        backend = replica.backend
+        image.object_url = "https://cdn.example.test/files/photo.png"
+        image.save(only=[Image.object_url])
+        backend = StorageBackend.get_by_id(image.backend_id)
         backend.config = {"thumb_suffix": "?imageView2/2/w/2000"}
         backend.save(only=[StorageBackend.config])
     manager = use_manager(monkeypatch, verdict="pass")
@@ -295,15 +290,14 @@ def test_payload_exposes_thumbnail_url(app, client, monkeypatch):
     )
 
 
-def test_payload_falls_back_to_public_replica_url(app, client, monkeypatch):
+def test_payload_falls_back_to_public_object_url(app, client, monkeypatch):
     monkeypatch.setitem(app.config, "EXTERNAL_BASE_URL", "")
     csrf = register_and_login(client)
     sha = upload(client, csrf).get_json()["data"]["image"]["sha"]
     with app.app_context():
         image = Image.get(Image.sha == sha)
-        replica = replicas_for(image)[0]
-        replica.url = "https://cdn.example.test/files/photo.png"
-        replica.save(only=[ImageBackend.url])
+        image.object_url = "https://cdn.example.test/files/photo.png"
+        image.save(only=[Image.object_url])
     manager = use_manager(monkeypatch, verdict="pass")
 
     with app.app_context():
@@ -311,37 +305,6 @@ def test_payload_falls_back_to_public_replica_url(app, client, monkeypatch):
 
     assert manager.calls[0]["url"] == "https://cdn.example.test/files/photo.png"
     assert manager.calls[0]["src"] == "/raw/%s" % sha
-
-
-def test_payload_skips_local_replica_and_uses_public_one(app, client, monkeypatch):
-    #: 双副本（up2local 在前 + 公开桶在后）：第一个副本只有 /raw 相对路径，
-    #: 必须跳过它，拿到后面公开桶的 http 直链，否则审核服务商抓不到图。
-    monkeypatch.setitem(app.config, "EXTERNAL_BASE_URL", "")
-    from sapic.models.storage import StorageBackend
-
-    csrf = register_and_login(client)
-    sha = upload(client, csrf).get_json()["data"]["image"]["sha"]
-    with app.app_context():
-        image = Image.get(Image.sha == sha)
-        local = replicas_for(image)[0]
-        local.url = "/raw/%s" % sha
-        local.save(only=[ImageBackend.url])
-        cdn_backend = StorageBackend.create(
-            name="cdn-review-test", hook_name="up2upyun",
-            visibility="public", priority=200,
-        )
-        ImageBackend.create(
-            image=image,
-            backend=cdn_backend,
-            url="https://cdn.example.test/files/photo.png",
-            state="ok",
-        )
-    manager = use_manager(monkeypatch, verdict="pass")
-
-    with app.app_context():
-        review_pending()
-
-    assert manager.calls[0]["url"] == "https://cdn.example.test/files/photo.png"
 
 
 def test_private_image_is_not_moderated(app, client, monkeypatch):
@@ -443,7 +406,7 @@ def test_admin_queue_and_purge(app, client, monkeypatch):
     assert data["items"][0]["review_state"] == REVIEW_BLOCK
     assert data["items"][0]["review_note"] == "nsfw"
 
-    #: 物理删除：行与副本一起消失。
+    #: 物理删除：行与对象一起消失。
     removed = client.post(
         "/api/v2/review/%s" % sha,
         json={"action": "purge"},

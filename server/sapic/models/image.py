@@ -58,6 +58,16 @@ class Image(BaseModel):
     plaza = BooleanField(null=True)
     #: Free-form labels, stored as a JSON array; NULL means "no tags".
     tags = JSONTextField(null=True)
+    #: 单副本：对象所在的后端。外链登记（``source_url``）没有对象，此处为 NULL。
+    backend_id = IntegerField(null=True)
+    #: 对象在后端里的 key；外链图片为空串。
+    object_key = CharField(max_length=512, default="")
+    #: 驱动保存时返回的直链，仅 ``direct`` 模式与公开桶使用。
+    object_url = CharField(max_length=1024, null=True)
+    etag = CharField(max_length=64, null=True)
+    #: 对象写入结果：``ok`` 已落盘，``failed`` 只留错误信息（没有对象）。
+    store_state = CharField(max_length=16, default="ok")
+    store_error = CharField(max_length=255, null=True)
     #: External link registered without downloading; NULL for stored objects.
     source_url = CharField(max_length=1024, null=True)
     #: Moderation verdict (see ``REVIEW_*``); NULL until a scan runs.

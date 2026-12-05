@@ -138,25 +138,13 @@ onMounted(load)
           <span class="section-title">{{ t('adminOverview.storageMetrics') }}</span>
         </template>
         <el-row :gutter="12">
-          <el-col :span="6">
+          <el-col :span="12">
             <div class="metric-card">
               <div class="metric-card__value">{{ data.metrics.backends.enabled }}<span class="metric-card__unit"> / {{ data.metrics.backends.total }}</span></div>
               <div class="metric-card__label">{{ t('adminOverview.backends') }}</div>
             </div>
           </el-col>
-          <el-col :span="6">
-            <div class="metric-card">
-              <div class="metric-card__value">{{ data.metrics.replicas.total }}</div>
-              <div class="metric-card__label">{{ t('adminOverview.replicas') }}</div>
-            </div>
-          </el-col>
-          <el-col :span="6">
-            <div class="metric-card">
-              <div class="metric-card__value">{{ fmtBytes(data.metrics.replicas.storage_used) }}</div>
-              <div class="metric-card__label">{{ t('adminOverview.storageUsed') }}</div>
-            </div>
-          </el-col>
-          <el-col :span="6">
+          <el-col :span="12">
             <div class="metric-card">
               <div class="metric-card__value">{{ fmtBytes(data.metrics.images.total_size) }}</div>
               <div class="metric-card__label">{{ t('adminOverview.imageSize') }}</div>

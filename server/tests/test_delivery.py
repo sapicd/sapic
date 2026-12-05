@@ -4,13 +4,25 @@ from email.message import Message
 
 from sapic.libs.settings import set_setting
 from sapic.libs.storage import thumb_suffix
-from sapic.models import Image, ImageBackend, StorageBackend
+from sapic.models import Image, StorageBackend
 
 
 def use_direct_links(app):
     """Opt into the ``link_mode=direct`` behaviour the legacy assertions cover."""
     with app.app_context():
         set_setting("link_mode", "direct")
+
+
+def use_redirect_mode(app):
+    """``link_mode=raw-jump``: /raw redirects public images, relays private ones."""
+    with app.app_context():
+        set_setting("link_mode", "raw-jump")
+
+
+def use_proxy_mode(app):
+    """``link_mode=raw-proxy``: every read stays behind sapic."""
+    with app.app_context():
+        set_setting("link_mode", "raw-proxy")
 
 
 def register_and_login(client):
@@ -34,13 +46,10 @@ def upload(client, csrf, filename="photo.png"):
     )
 
 
-def use_remote_replica(app, sha, url, private=False):
-    """Swap the local replica for a remote one, optionally making it private."""
+def use_remote_backend(app, sha, url, private=False):
+    """Point an image at a remote backend, optionally making it private."""
     with app.app_context():
         image = Image.get(Image.sha == sha)
-        if private:
-            image.visibility = "private"
-            image.save(only=[Image.visibility])
         backend = StorageBackend.create(
             name="remote-%d" % image.id,
             hook_name="up2github",
@@ -50,16 +59,12 @@ def use_remote_replica(app, sha, url, private=False):
             priority=1,
             enabled=True,
         )
-        ImageBackend.delete().where(ImageBackend.image == image).execute()
-        ImageBackend.create(
-            image=image,
-            backend=backend,
+        Image.update(
+            backend_id=backend.id,
             object_key="photo.png",
-            url=url,
-            size=5,
-            is_primary=True,
-            state="ok",
-        )
+            object_url=url,
+            visibility="private" if private else image.visibility,
+        ).where(Image.id == image.id).execute()
 
 
 class FakeRemote:
@@ -84,7 +89,7 @@ def test_public_image_links_to_the_backend_domain(app, client, tmp_path):
     use_direct_links(app)
     csrf = register_and_login(client)
     with app.app_context():
-        StorageBackend.create(
+        backend = StorageBackend.create(
             name="cdn",
             hook_name="up2local",
             config={
@@ -96,6 +101,8 @@ def test_public_image_links_to_the_backend_domain(app, client, tmp_path):
             priority=1,
             enabled=True,
         )
+        #: 单后端模型不再按 priority 自动择优，必须显式指定默认上传存储。
+        set_setting("upload_backend_id", backend.id)
 
     image = upload(client, csrf).get_json()["data"]["image"]
     assert image["src"].startswith("https://cdn.example.com/")
@@ -121,12 +128,12 @@ def test_configured_base_url_wins_over_the_request_host(app, client):
     assert detail["image"]["src"] == "https://img.example.com/raw/%s" % sha
 
 
-def test_public_image_with_remote_replica_redirects(app, client):
+def test_public_image_with_remote_backend_redirects(app, client):
     use_direct_links(app)
     csrf = register_and_login(client)
     sha = upload(client, csrf).get_json()["data"]["image"]["sha"]
     url = "https://raw.githubusercontent.com/u/r/main/photo.png"
-    use_remote_replica(app, sha, url)
+    use_remote_backend(app, sha, url)
 
     detail = client.get("/api/v2/images/%s" % sha).get_json()["data"]
     assert detail["image"]["src"] == url
@@ -134,37 +141,6 @@ def test_public_image_with_remote_replica_redirects(app, client):
     response = client.get("/raw/%s" % sha)
     assert response.status_code == 302
     assert response.headers["Location"] == url
-
-
-def test_highest_priority_replica_decides_the_link(app, client):
-    csrf = register_and_login(client)
-    sha = upload(client, csrf).get_json()["data"]["image"]["sha"]
-    with app.app_context():
-        image = Image.get(Image.sha == sha)
-        secondary = StorageBackend.create(
-            name="remote-secondary",
-            hook_name="up2github",
-            config={},
-            scope="global",
-            visibility="public",
-            priority=200,
-            enabled=True,
-        )
-        ImageBackend.create(
-            image=image,
-            backend=secondary,
-            object_key="photo.png",
-            url="https://raw.githubusercontent.com/u/r/main/photo.png",
-            size=5,
-            is_primary=False,
-            state="ok",
-        )
-
-    detail = client.get("/api/v2/images/%s" % sha).get_json()["data"]
-    #: 主副本是本地（无直链），不能跳到次优先级副本的直链。
-    #: 没有配置对外地址时用当前请求的域名补全，客户端拿到的必须是完整 URL。
-    assert detail["image"]["src"] == "http://localhost/raw/%s" % sha
-    assert client.get("/raw/%s" % sha).status_code == 200
 
 
 def test_private_image_stays_behind_the_sapic_endpoint(app, client):
@@ -187,11 +163,11 @@ def test_private_image_stays_behind_the_sapic_endpoint(app, client):
     assert "immutable" in cache
 
 
-def test_private_remote_replica_is_relayed_not_redirected(app, client, monkeypatch):
+def test_private_remote_backend_is_relayed_not_redirected(app, client, monkeypatch):
     csrf = register_and_login(client)
     sha = upload(client, csrf).get_json()["data"]["image"]["sha"]
     url = "https://raw.githubusercontent.com/u/r/main/photo.png"
-    use_remote_replica(app, sha, url, private=True)
+    use_remote_backend(app, sha, url, private=True)
 
     remote = FakeRemote()
     seen = {}
@@ -216,7 +192,7 @@ def test_private_remote_replica_is_relayed_not_redirected(app, client, monkeypat
     assert remote.closed is True
 
 
-def test_local_replica_is_served_with_public_cache(app, client):
+def test_local_backend_is_served_with_public_cache(app, client):
     csrf = register_and_login(client)
     sha = upload(client, csrf).get_json()["data"]["image"]["sha"]
 
@@ -229,9 +205,9 @@ def test_local_replica_is_served_with_public_cache(app, client):
 
 
 def add_thumb_backend(app, tmp_path, suffix="?imageView2/2/w/400"):
-    """Primary backend with a CDN domain and an image-processing suffix."""
+    """Make a backend with a CDN domain and suffix the default upload target."""
     with app.app_context():
-        StorageBackend.create(
+        backend = StorageBackend.create(
             name="cdn-thumb",
             hook_name="up2local",
             config={
@@ -244,6 +220,7 @@ def add_thumb_backend(app, tmp_path, suffix="?imageView2/2/w/400"):
             priority=1,
             enabled=True,
         )
+        set_setting("upload_backend_id", backend.id)
 
 
 def test_listing_serves_thumbnails_from_the_backend_suffix(app, client, tmp_path):
@@ -265,8 +242,8 @@ def test_listing_serves_thumbnails_from_the_backend_suffix(app, client, tmp_path
     assert detail["image"]["src"] == image["src"]
 
 
-def add_remote_replica(app, sha, url, thumb_suffix=""):
-    """Replace the local replica with one on a public remote driver."""
+def add_remote_backend(app, sha, url, thumb_suffix=""):
+    """Point an image at a public remote driver that declares a thumb suffix."""
     with app.app_context():
         image = Image.get(Image.sha == sha)
         backend = StorageBackend.create(
@@ -278,24 +255,53 @@ def add_remote_replica(app, sha, url, thumb_suffix=""):
             priority=1,
             enabled=True,
         )
-        ImageBackend.delete().where(ImageBackend.image == image).execute()
-        ImageBackend.create(
-            image=image,
-            backend=backend,
+        Image.update(
+            backend_id=backend.id,
             object_key="photo.png",
-            url=url,
-            size=5,
-            is_primary=True,
-            state="ok",
-        )
+            object_url=url,
+        ).where(Image.id == image.id).execute()
 
 
-def test_raw_mode_publishes_one_address_and_keeps_the_thumbnail(app, client):
-    """默认 link_mode=raw：src 统一 /raw，缩略图参数跟着 /raw 走。"""
+def test_full_proxy_mode_relays_public_images(app, client, monkeypatch):
+    """显式切到 raw-proxy：公开图也由 sapic 代理，存储直链不会交给浏览器。"""
+    use_proxy_mode(app)
     csrf = register_and_login(client)
     sha = upload(client, csrf).get_json()["data"]["image"]["sha"]
     url = "https://raw.githubusercontent.com/u/r/main/photo.png"
-    add_remote_replica(app, sha, url, "?imageView2/2/w/400")
+    add_remote_backend(app, sha, url, "?imageView2/2/w/400")
+
+    image = client.get("/api/v2/images/%s" % sha).get_json()["data"]["image"]
+    assert image["src"] == "http://localhost/raw/%s" % sha
+
+    seen = []
+
+    def fake_open(target, headers=None, allow_private=False):
+        seen.append(target)
+        return FakeRemote()
+
+    monkeypatch.setattr("sapic.views.public.open_remote", fake_open)
+
+    plain = client.get("/raw/%s" % sha)
+    assert plain.status_code == 200
+    assert plain.data == b"remote-bytes"
+    assert "Location" not in plain.headers
+    assert "private" in plain.headers["Cache-Control"]
+    assert seen == [url]
+
+    thumb = client.get("/raw/%s?thumb=1" % sha)
+    assert thumb.status_code == 200
+    assert thumb.data == b"remote-bytes"
+    assert "Location" not in thumb.headers
+    assert seen[-1] == url + "?imageView2/2/w/400"
+
+
+def test_raw_jump_mode_publishes_one_address_and_keeps_the_thumbnail(app, client):
+    """raw-jump 模式：src 仍统一 /raw，公开图与缩略图都 302 到存储。"""
+    use_redirect_mode(app)
+    csrf = register_and_login(client)
+    sha = upload(client, csrf).get_json()["data"]["image"]["sha"]
+    url = "https://raw.githubusercontent.com/u/r/main/photo.png"
+    add_remote_backend(app, sha, url, "?imageView2/2/w/400")
 
     image = client.get("/api/v2/images/%s" % sha).get_json()["data"]["image"]
     assert image["src"] == "http://localhost/raw/%s" % sha
@@ -308,7 +314,7 @@ def test_raw_mode_publishes_one_address_and_keeps_the_thumbnail(app, client):
     plain = client.get("/raw/%s" % sha)
     assert plain.status_code == 302
     assert plain.headers["Location"] == url
-    #: 302 不能被缓存：副本顺序与防盗链判定每次都要重新执行。
+    #: 302 不能被缓存：后端状态与防盗链判定每次都要重新执行。
     assert plain.headers["Cache-Control"] == "no-store"
 
     thumb = client.get("/raw/%s?thumb=1" % sha)

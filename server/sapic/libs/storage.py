@@ -1,50 +1,35 @@
 # -*- coding: utf-8 -*-
 """Storage backend resolution and driver invocation.
 
-Priority is static configuration, never a runtime race: reads walk the
-replica list from the highest priority backend downwards and fall back on
-failure. This keeps behaviour predictable and avoids probe traffic.
+Each image lives on exactly one backend. Uploads pick that backend once, up
+front, and write a single object; ``/raw`` then reads that same backend. The
+choice is: a tag route (``label_backend_map``) when the user's tags match,
+otherwise the administrator's default backend (``upload_backend_id``).
 
-Writes are two-tier: the highest priority backend is written synchronously (the
-upload fails if it fails), the remaining enabled backends get their copy from a
-small background pool so a slow or broken secondary never blocks the request.
+A *driver* (a hook module such as ``up2local``) only knows how to save, delete
+and address one object. It never decides *where* an upload goes.
 """
 
 from __future__ import annotations
 
 import logging
-from concurrent.futures import Future, ThreadPoolExecutor, wait
 from pathlib import Path
-from posixpath import basename, dirname
 
 import requests
-from flask import Flask, current_app
+from flask import current_app
 from peewee import IntegrityError
 
-from ..basis.db import db
 from ..basis.errors import ApiError, ErrorCode
-from ..models import (
-    Image,
-    ImageBackend,
-    MigrationJob,
-    StorageBackend,
-    UploadTicket,
-    UserBackend,
-)
-from ..models.base import now
-from ..models.image import STATUS_ENABLED, is_expired
+from ..models import Image, StorageBackend, UploadTicket
 from ..models.storage import (
-    MIGRATION_PENDING,
-    MIGRATION_RUNNING,
     SCOPE_SYSTEM,
-    SCOPE_USER,
     STATE_FAILED,
     STATE_OK,
-    STATE_STORING,
     SYSTEM_SCOPES,
     VISIBILITY_PRIVATE,
     VISIBILITY_PUBLIC,
 )
+from ..utils.common import effective_labels
 from . import ext
 from .hook import get_hook_manager
 from .settings import get_setting, set_setting
@@ -55,19 +40,16 @@ DEFAULT_BACKEND_NAME = "local"
 #: Driver that keeps objects on the local filesystem: ``/raw`` streams the file
 #: itself, so it needs no read address of its own.
 LOCAL_DRIVER = "up2local"
-#: Fallback priority; smaller wins, uploads go to the smallest enabled one.
+#: Fallback priority; smaller wins.
 DEFAULT_PRIORITY = 100
 #: Priority step for a backend created automatically from a storage hook.
 PRIORITY_STEP = 10
 #: Lifetime of a temporary read address handed out by ``upimg_url``.
 READ_URL_EXPIRES = 300
-#: Two workers is enough: replicas are per-upload sequential and usually rare.
-_REPLICA_POOL = ThreadPoolExecutor(max_workers=2, thread_name_prefix="sapic-replica")
-_PENDING_REPLICAS: set[Future] = set()
 
 
 def ensure_default_backend() -> StorageBackend:
-    """Make sure a local backend exists so every replica has a backend row."""
+    """Make sure a local backend exists so a fresh install can still upload."""
     row = StorageBackend.get_or_none(StorageBackend.name == DEFAULT_BACKEND_NAME)
     if row is not None:
         return row
@@ -95,6 +77,14 @@ def _as_dict(row: StorageBackend) -> dict:
         "visibility": row.visibility,
         "priority": row.priority,
     }
+
+
+def backend_row(image) -> StorageBackend | None:
+    """The backend row an image was written to (``None`` for external links)."""
+    backend_id = getattr(image, "backend_id", None)
+    if backend_id is None:
+        return None
+    return StorageBackend.get_or_none(StorageBackend.id == backend_id)
 
 
 def private_readable(hook_name: str) -> bool:
@@ -131,20 +121,22 @@ def _assert_private_readable(hook_name: str, visibility: str) -> None:
         )
 
 
-def public_src(replica: ImageBackend) -> str | None:
-    """Direct link of one replica, only when its backend is world-readable.
+def public_src(image) -> str | None:
+    """Direct link of the image, only when its backend is world-readable.
 
     A ``private`` backend stores the same URL, but the bucket rejects anonymous
     requests, so returning it would hand the browser a 403.
     """
-    backend = replica.backend
+    backend = backend_row(image)
+    if backend is None:
+        return None
     if (backend.visibility or VISIBILITY_PRIVATE) != VISIBILITY_PUBLIC:
         return None
-    return replica.url or None
+    return image.object_url or None
 
 
-def replica_link(replica: ImageBackend) -> str | None:
-    """Copy-ready address of a single replica, ``None`` when it has no direct link.
+def replica_link(image) -> str | None:
+    """Copy-ready address of an image, ``None`` when it has no direct link.
 
     Prefers the URL the driver reported at upload time. Rows written before the
     backend got a ``domain`` have no URL at all, so fall back to
@@ -157,15 +149,17 @@ def replica_link(replica: ImageBackend) -> str | None:
     today. A private bucket has no anonymous address, so it gets ``None`` and the
     UI keeps serving it through ``/raw/<sha>``.
     """
-    direct = public_src(replica)
+    direct = public_src(image)
     if direct:
         return direct
-    backend = replica.backend
+    backend = backend_row(image)
+    if backend is None:
+        return None
     if (backend.visibility or VISIBILITY_PRIVATE) != VISIBILITY_PUBLIC:
         return None
     config = driver_backend(_as_dict(backend)).get("config") or {}
     domain = str(config.get("domain") or "").strip().rstrip("/")
-    key = str(replica.object_key or "").lstrip("/")
+    key = str(image.object_key or "").lstrip("/")
     if not domain or not key:
         return None
     return "%s/%s" % (domain, key)
@@ -199,25 +193,26 @@ def thumb_suffix(backend) -> str:
     return text
 
 
-def object_url(replica: ImageBackend, expires: int = READ_URL_EXPIRES) -> dict | None:
-    """Ask the driver for a temporary read address of one replica.
+def object_url(image, expires: int = READ_URL_EXPIRES) -> dict | None:
+    """Ask the driver for a temporary read address of an image.
 
     Used by ``/raw`` for ``private`` backends: the driver signs the request (or
     returns the headers it needs, as Upyun does) and sapic relays the body, so
     the bucket stays closed and the address never reaches the browser. Returns
     ``{"url": ..., "headers": {...}}`` or ``None`` when the driver refuses.
     """
-    backend = replica.backend
-    image = replica.image
+    backend = backend_row(image)
+    if backend is None:
+        return None
     results = get_hook_manager().call(
         ext.DRIVER_READ_FUNC,
         include=[backend.hook_name],
         sha=image.sha if image is not None else "",
         filename=image.filename if image is not None else "",
         save_result={
-            "path": replica.object_key,
-            "size": replica.size,
-            "etag": replica.etag,
+            "path": image.object_key,
+            "size": image.size,
+            "etag": image.etag,
         },
         backend=driver_backend(_as_dict(backend)),
         expires=expires,
@@ -254,12 +249,7 @@ def upload_drivers() -> list[dict]:
 
 
 def _hook_defaults(manifest: dict) -> dict:
-    """Hook-wide config values that a fresh backend row should inherit.
-
-    The hook page no longer offers these fields for storage drivers, but the
-    values saved there before that change (and by anyone editing settings by
-    hand) are copied into the row so nothing has to be retyped.
-    """
+    """Hook-wide config values that a fresh backend row should inherit."""
     saved = get_setting("hooks_config", {}) or {}
     values = saved.get(manifest["name"]) if isinstance(saved, dict) else None
     if not isinstance(values, dict):
@@ -290,7 +280,6 @@ def sync_backends() -> list[str]:
     Credentials stay in the hook config (``hooks_config``) and are merged per
     call by :func:`driver_backend`, so a fresh row works immediately.
     """
-    #: 只看系统行：用户自定义的后端不算「这个驱动已经有默认后端」。
     rows = {
         row.hook_name: row
         for row in StorageBackend.select().where(
@@ -305,7 +294,6 @@ def sync_backends() -> list[str]:
         defaults = _hook_defaults(manifest)
         existing = rows.get(name)
         if existing is not None:
-            #: 早期版本把存储凭据存在钩子配置里，这里把值搬进后端行（只搬一次）。
             if defaults and not existing.config:
                 existing.config = defaults
                 existing.save(only=[StorageBackend.config])
@@ -324,15 +312,25 @@ def sync_backends() -> list[str]:
         except IntegrityError:  # pragma: no cover - concurrent boot
             continue
         created.append(name)
+    #: 单副本后兜底后端由管理员显式选定；全新安装或删掉兜底后端之后，按旧的
+    #: priority 规则自动选中一个，保证开箱即用、不留下上传即 503 的窗口。
+    if not get_setting("upload_backend_id"):
+        first = (
+            StorageBackend.select()
+            .where(
+                StorageBackend.scope.in_(SYSTEM_SCOPES)
+                & (StorageBackend.enabled == True)  # noqa: E712
+            )
+            .order_by(StorageBackend.priority, StorageBackend.id)
+            .first()
+        )
+        if first is not None:
+            set_setting("upload_backend_id", first.id)
     return created
 
 
 def list_backend_rows() -> list[StorageBackend]:
-    """System backend rows in resolution order (the admin view's data source).
-
-    User defined backends are deliberately excluded: they belong to their owner
-    and will be managed by the (still to be built) user facing API.
-    """
+    """System backend rows in priority order (the admin view's data source)."""
     sync_backends()
     return list(
         StorageBackend.select()
@@ -341,29 +339,27 @@ def list_backend_rows() -> list[StorageBackend]:
     )
 
 
-def _replica_count(row: StorageBackend) -> int:
-    """Every replica row attached to a backend, including failed ones."""
-    return (
-        ImageBackend.select()
-        .where(ImageBackend.backend == row)
-        .count()
-    )
+def enabled_backend_dicts() -> list[dict]:
+    """Enabled system backends as driver-ready dicts, in priority order.
 
-
-def _held_replica_count(row: StorageBackend) -> int:
-    """Replica rows that may still own object bytes on this backend.
-
-    A failed write leaves a diagnostic row but no object; refusing to disable
-    or delete such a backend would trap admins behind an unusable driver.
+    Used by the v1 migration tool, which needs the same plain-dict shape that
+    ``save_object`` / ``driver_backend`` accept without a request context.
     """
-    return (
-        ImageBackend.select()
+    sync_backends()
+    rows = (
+        StorageBackend.select()
         .where(
-            (ImageBackend.backend == row)
-            & (ImageBackend.state != STATE_FAILED)
+            StorageBackend.scope.in_(SYSTEM_SCOPES)
+            & (StorageBackend.enabled == True)  # noqa: E712
         )
-        .count()
+        .order_by(StorageBackend.priority, StorageBackend.id)
     )
+    return [_as_dict(row) for row in rows]
+
+
+def _image_count(row: StorageBackend) -> int:
+    """Images currently stored on this backend."""
+    return Image.select().where(Image.backend_id == row.id).count()
 
 
 def _required_missing(manifest: dict, config: dict) -> list[str]:
@@ -384,7 +380,7 @@ def _assert_configured(manifest: dict, config: dict) -> None:
         )
 
 
-def backend_payload(row: StorageBackend, primary_id: int | None = None) -> dict:
+def backend_payload(row: StorageBackend, default_id: int | None = None) -> dict:
     """Serialize a backend row for the admin UI."""
     manifest = get_hook_manager().manifest(row.hook_name) or {}
     config = dict(hook_config(row.hook_name) or {})
@@ -398,13 +394,11 @@ def backend_payload(row: StorageBackend, primary_id: int | None = None) -> dict:
         "enabled": bool(row.enabled),
         "scope": row.scope,
         "config": dict(row.config or {}),
-        #: ``public`` 直接给直链，``private`` 一律经 ``/raw`` 签名转发。
         "visibility": row.visibility or VISIBILITY_PUBLIC,
-        #: 驱动能否私有读：不能时前端禁用「私有」选项，后端也会拒绝保存。
         "private_readable": private_readable(row.hook_name),
-        "replicas": _replica_count(row),
-        "in_use": row.id == primary_id,
-        #: 驱动声明的必填项还没填时，前端标「待配置」，上传会失败。
+        "images": _image_count(row),
+        #: 该后端是否是「兜底上传存储」，前端据此高亮。
+        "default": row.id == default_id,
         "configured": not _required_missing(manifest, config),
     }
     if manifest.get("title_key"):
@@ -440,9 +434,7 @@ def clean_backend_config(manifest: dict, config) -> dict:
     fields = {field["key"] for field in manifest.get("config_schema") or []}
     unknown = sorted(set(config) - fields)
     if unknown:
-        raise ApiError(
-            "unknown config key: %s" % unknown[0], ErrorCode.PARAM_ERROR
-        )
+        raise ApiError("unknown config key: %s" % unknown[0], ErrorCode.PARAM_ERROR)
     cleaned = {}
     for key, value in config.items():
         if isinstance(value, bool) or not isinstance(value, (str, int, float)):
@@ -476,34 +468,12 @@ def _other_enabled(row: StorageBackend) -> list[StorageBackend]:
     ]
 
 
-def _guard_replicas(row: StorageBackend) -> None:
-    """Refuse to drop the read path of replicas that hold object bytes.
-
-    Deleting (or disabling) a backend removes it from ``replicas_for``, so its
-    images would lose their data until the backend comes back. Failed replicas
-    are diagnostic-only rows: they hold no bytes and are dropped with the row.
-    """
-    replicas = _held_replica_count(row)
-    if replicas:
-        raise ApiError(
-            "backend still holds %d replicas" % replicas, ErrorCode.CONFLICT, 409
-        )
-
-
-def _guard_migrations(row: StorageBackend) -> None:
-    """Refuse to delete a backend that has pending or running migrations."""
-    count = (
-        MigrationJob.select()
-        .where(
-            (MigrationJob.source == row) | (MigrationJob.target == row)
-        )
-        .count()
-    )
+def _guard_images(row: StorageBackend) -> None:
+    """Refuse to disable a backend that still owns image bytes."""
+    count = _image_count(row)
     if count:
         raise ApiError(
-            "backend has %d migration jobs; cancel or wait for them first" % count,
-            ErrorCode.CONFLICT,
-            409,
+            "backend still holds %d images" % count, ErrorCode.CONFLICT, 409
         )
 
 
@@ -535,7 +505,6 @@ def create_backend(
         row_name = _clean_name(name)
         _assert_name_free(row_name)
     else:
-        #: 未命名时按驱动名派生，同名自动加序号，避免与自动创建的那行撞名。
         row_name = _unique_backend_name(manifest["name"])
     if priority is None:
         priorities = [
@@ -553,19 +522,13 @@ def create_backend(
             enabled=bool(enabled),
         )
     except IntegrityError as exc:
-        raise ApiError(
-            "backend name already exists", ErrorCode.CONFLICT, 409
-        ) from exc
+        raise ApiError("backend name already exists", ErrorCode.CONFLICT, 409) from exc
 
 
 def update_backend(
     row: StorageBackend, data: dict, guard_last_enabled: bool = True
 ) -> StorageBackend:
-    """Rename, reorder, enable/disable or reconfigure one backend.
-
-    ``guard_last_enabled`` is turned off for user rows: a user may own a single
-    backend and the system backends still guarantee a writable target.
-    """
+    """Rename, reorder, enable/disable or reconfigure one backend."""
     fields = []
     if "name" in data:
         name = _clean_name(data.get("name"))
@@ -583,7 +546,7 @@ def update_backend(
         if not isinstance(enabled, bool):
             raise ApiError("enabled must be a boolean", ErrorCode.PARAM_ERROR)
         if not enabled:
-            _guard_replicas(row)
+            _guard_images(row)
             if guard_last_enabled:
                 _guard_last_enabled(row)
         row.enabled = enabled
@@ -604,39 +567,19 @@ def update_backend(
         fields.append(StorageBackend.config)
     if not fields:
         raise ApiError("nothing to update", ErrorCode.PARAM_ERROR)
-
     row.save(only=fields)
     return row
 
 
 def delete_backend(row: StorageBackend) -> None:
-    """Remove a backend row, refusing when it still holds replicas.
-
-    Removing the last *system* row of a driver also switches the hook off,
-    otherwise the next :func:`sync_backends` would provision it right back.
-    A user row never changes the hook state: other users may rely on it.
-    """
-    _guard_replicas(row)
-    _guard_migrations(row)
+    """Remove a backend row, refusing when it still holds images."""
+    _guard_images(row)
     hook_name = row.hook_name
-    is_system = row.scope in SYSTEM_SCOPES
-    #: 失败副本没有对象，后端行消失后这些记录既无法展示也无处重试。
-    ImageBackend.delete().where(
-        (ImageBackend.backend == row) & (ImageBackend.state == STATE_FAILED)
-    ).execute()
-    #: 解除所有指向此后端的行引用——票据默认后端、用户授权、迁徙队列。
-    UploadTicket.update(backend=None).where(
-        UploadTicket.backend == row
-    ).execute()
-    UserBackend.delete().where(UserBackend.backend == row).execute()
-    #: 迁徙任务引用的后端若被删，任务本身也失去意义。
-    MigrationJob.delete().where(
-        (MigrationJob.source == row) | (MigrationJob.target == row)
-    ).execute()
+    UploadTicket.update(backend=None).where(UploadTicket.backend == row).execute()
+    #: 若该后端被选为兜底上传存储，清掉设置避免悬空 id。
+    if get_setting("upload_backend_id") == row.id:
+        set_setting("upload_backend_id", None)
     row.delete_instance()
-
-    if not is_system:
-        return
 
     remaining = StorageBackend.get_or_none(
         (StorageBackend.hook_name == hook_name)
@@ -649,19 +592,14 @@ def delete_backend(row: StorageBackend) -> None:
         get_hook_manager().reload()
 
 
-def primary_backend_id() -> int | None:
-    """The system backend an upload would land on right now (admin view)."""
-    drivers = {manifest["name"] for manifest in upload_drivers()}
-    for row in (
-        StorageBackend.select()
-        .where(
-            (StorageBackend.enabled == True)  # noqa: E712
-            & StorageBackend.scope.in_(SYSTEM_SCOPES)
-        )
-        .order_by(StorageBackend.priority, StorageBackend.id)
-    ):
-        if row.hook_name in drivers:
-            return row.id
+def default_upload_backend_id() -> int | None:
+    """The configured fallback backend for uploads (admin view)."""
+    configured = get_setting("upload_backend_id")
+    if configured:
+        try:
+            return int(configured)
+        except (TypeError, ValueError):
+            return None
     return None
 
 
@@ -669,18 +607,15 @@ def _label_backend_target(user, drivers: set[str]) -> dict | None:
     """Backend pinned by one of the user's tags, or ``None`` for the default.
 
     Routing is deliberately strict: ambiguous or unavailable targets fail the
-    upload instead of quietly writing to the default backend.
+    upload instead of quietly writing to the default backend. The reserved
+    ``default`` tag matches untagged accounts.
     """
     if user is None:
         return None
     mapping = get_setting("label_backend_map") or {}
     if not isinstance(mapping, dict) or not mapping:
         return None
-    labels = {
-        item.strip().lower()
-        for item in (user.labels or [])
-        if isinstance(item, str)
-    }
+    labels = effective_labels(user.labels)
     hits = {
         value
         for label, value in mapping.items()
@@ -711,181 +646,37 @@ def _label_backend_target(user, drivers: set[str]) -> dict | None:
     return _as_dict(row)
 
 
-def list_backends(user=None) -> list[dict]:
-    """Backends available to ``user`` ordered by effective priority."""
+def resolve_upload_backend(user) -> dict:
+    """Pick the single backend an upload writes to.
+
+    A matching tag route wins; otherwise the administrator's explicitly
+    configured fallback is used. An unavailable fallback fails the upload
+    rather than silently writing elsewhere.
+    """
     sync_backends()
-    #: 钩子被禁用后驱动不再被调用，这类后端行不能作为写入目标。
     drivers = {manifest["name"] for manifest in upload_drivers()}
-    #: 命中标签分流时只返回目标后端：单元素列表让 create_image 的
-    #: storage_replica 分支自然跳过，不会把对象补回默认后端。
     target = _label_backend_target(user, drivers)
     if target is not None:
-        return [target]
-    rows = [
-        row
-        for row in StorageBackend.select()
-        .where(StorageBackend.enabled == True)  # noqa: E712
-        .order_by(StorageBackend.priority, StorageBackend.id)
-        if row.hook_name in drivers
-    ]
-
-    grants = {}
-    if user is not None:
-        grants = {
-            grant.backend_id: grant
-            for grant in UserBackend.select().where(UserBackend.user == user)
-        }
-    #: 用户自定义后端是预留能力：站点开关没打开时，即使库里有行也不参与上传。
-    allow_user = bool(get_setting("allow_user_backends"))
-
-    items = []
-    for row in rows:
-        if row.scope == SCOPE_USER:
-            if not allow_user or user is None or row.owner_id != user.id:
-                continue
-        elif row.scope not in SYSTEM_SCOPES:
-            continue
-        elif user is not None and grants:
-            grant = grants.get(row.id)
-            if grant is None or not grant.enabled:
-                continue
-        item = _as_dict(row)
-        grant = grants.get(row.id)
-        if grant is not None:
-            item["priority"] = grant.priority
-        items.append(item)
-
-    if not items:
-        items = [_as_dict(ensure_default_backend())]
-
-    items.sort(key=lambda item: (item["priority"], item["id"] or 0))
-    return items
-
-
-#: 用户端回显时替换密码字段的占位串；提交时原样带回表示「不修改」。
-SECRET_MASK = "******"
-#: 用户新建后端的默认优先级：排在系统默认（100）之前，建好即生效。
-USER_BACKEND_PRIORITY = 50
-
-
-def user_backends_allowed() -> bool:
-    return bool(get_setting("allow_user_backends"))
-
-
-def user_backend_limit() -> int:
-    """Per-user backend cap, ``0`` meaning unlimited."""
-    try:
-        return max(0, int(get_setting("user_backend_limit") or 0))
-    except (TypeError, ValueError):
-        return 0
-
-
-def list_user_backend_rows(user) -> list[StorageBackend]:
-    """Backends owned by ``user`` in their own priority order."""
-    return list(
-        StorageBackend.select()
-        .where((StorageBackend.scope == SCOPE_USER) & (StorageBackend.owner == user))
-        .order_by(StorageBackend.priority, StorageBackend.id)
-    )
-
-
-def mask_backend_config(manifest: dict, config: dict) -> dict:
-    masked = dict(config or {})
-    for field in manifest.get("config_schema") or []:
-        key = field["key"]
-        if field.get("type") == "password" and masked.get(key):
-            masked[key] = SECRET_MASK
-    return masked
-
-
-def _restore_masked_fields(manifest: dict, incoming: dict, current: dict) -> dict:
-    """Treat the mask sentinel as "keep the stored secret"."""
-    for field in manifest.get("config_schema") or []:
-        key = field["key"]
-        if field.get("type") != "password" or incoming.get(key) != SECRET_MASK:
-            continue
-        if current.get(key):
-            incoming[key] = current[key]
-        else:
-            incoming.pop(key, None)
-    return incoming
-
-
-def user_backend_payload(row: StorageBackend, primary_id: int | None = None) -> dict:
-    """Serialize an own backend for its owner; secrets never leave the server."""
-    manifest = get_hook_manager().manifest(row.hook_name) or {}
-    payload = backend_payload(row, primary_id)
-    payload["config"] = mask_backend_config(manifest, row.config)
-    return payload
-
-
-def create_user_backend(
-    user,
-    name: str = "",
-    hook_name: str = "",
-    config=None,
-    priority: int | None = None,
-    enabled: bool = True,
-    visibility: str = VISIBILITY_PUBLIC,
-) -> StorageBackend:
-    """Add a backend owned by ``user`` so their uploads can use their storage."""
-    if not user_backends_allowed():
-        raise ApiError("user backends are disabled", ErrorCode.FORBIDDEN, 403)
-
-    manifest = _upload_manifest((hook_name or "").strip())
-    visibility = clean_visibility(visibility)
-    _assert_private_readable(manifest["name"], visibility)
-    cleaned = clean_backend_config(manifest, config)
-    #: 用户必须自己填齐必填项，不会回落到管理员在钩子页留下的默认凭据。
-    _assert_configured(manifest, cleaned)
-    if name:
-        row_name = _clean_name(name)
-        _assert_name_free(row_name)
-    else:
-        row_name = _unique_backend_name("%s-%s" % (user.username, manifest["name"]))
-
-    limit = user_backend_limit()
-    owned = StorageBackend.select().where(
-        (StorageBackend.scope == SCOPE_USER) & (StorageBackend.owner == user)
-    )
-    if limit and owned.count() >= limit:
+        return target
+    configured = get_setting("upload_backend_id")
+    row = None
+    if configured:
+        try:
+            row = StorageBackend.get_or_none(StorageBackend.id == int(configured))
+        except (TypeError, ValueError):
+            row = None
+    if (
+        row is None
+        or row.scope not in SYSTEM_SCOPES
+        or not row.enabled
+        or row.hook_name not in drivers
+    ):
         raise ApiError(
-            "at most %d storage backends are allowed" % limit,
-            ErrorCode.CONFLICT,
-            409,
+            "default upload backend is unavailable",
+            ErrorCode.SERVICE_UNAVAILABLE,
+            503,
         )
-
-    if priority is None:
-        priority = USER_BACKEND_PRIORITY
-    try:
-        return StorageBackend.create(
-            name=row_name,
-            hook_name=manifest["name"],
-            config=cleaned,
-            scope=SCOPE_USER,
-            owner=user,
-            visibility=visibility,
-            priority=int(priority),
-            enabled=bool(enabled),
-        )
-    except IntegrityError as exc:
-        raise ApiError(
-            "backend name already exists", ErrorCode.CONFLICT, 409
-        ) from exc
-
-
-def update_user_backend(row: StorageBackend, data: dict) -> StorageBackend:
-    """Owner-side update: same validation, but no global guards and masked secrets."""
-    manifest = _upload_manifest(row.hook_name)
-    payload = dict(data)
-    if "config" in payload:
-        cleaned = clean_backend_config(manifest, payload.get("config"))
-        cleaned = _restore_masked_fields(manifest, cleaned, dict(row.config or {}))
-        merged = dict(row.config or {})
-        merged.update(cleaned)
-        _assert_configured(manifest, merged)
-        payload["config"] = cleaned
-    return update_backend(row, payload, guard_last_enabled=False)
+    return _as_dict(row)
 
 
 def hook_config(hook_name: str) -> dict:
@@ -902,7 +693,6 @@ def driver_backend(backend: dict) -> dict:
     data = dict(backend)
     hook_name = data.get("hook_name") or ""
     config = hook_config(hook_name)
-    #: A configured backend row always wins over the hook-wide defaults.
     config.update(dict(data.get("config") or {}))
     if hook_name == LOCAL_DRIVER and not config.get("root"):
         config["root"] = current_app.config["STORAGE_DIR"]
@@ -930,24 +720,26 @@ def save_object(
     return results[0]
 
 
-def delete_object(image, replica: ImageBackend) -> bool:
-    key = replica.object_key or ""
+def delete_object(image) -> bool:
+    """Delete the single object an image owns on its backend."""
+    backend = backend_row(image)
+    if backend is None:
+        return True
+    key = image.object_key or ""
     #: Content-hash names may put two images on one object of the same backend.
-    #: Only the last reference may remove the bytes; callers treat an earlier
-    #: skip as handled and just drop their own replica row.
-    if key and ImageBackend.select().where(
-        (ImageBackend.backend == replica.backend_id)
-        & (ImageBackend.object_key == key)
-        & (ImageBackend.image != replica.image_id)
-        & (ImageBackend.state == STATE_OK)
+    #: Only the last reference may remove the bytes.
+    if key and Image.select().where(
+        (Image.backend_id == backend.id)
+        & (Image.object_key == key)
+        & (Image.id != image.id)
+        & (Image.store_state == STATE_OK)
     ).exists():
         return True
-    backend = replica.backend
     runtime = driver_backend(_as_dict(backend))
     result = {
-        "path": replica.object_key,
-        "size": replica.size,
-        "etag": replica.etag,
+        "path": image.object_key,
+        "size": image.size,
+        "etag": image.etag,
     }
     results = get_hook_manager().call(
         "upimg_delete",
@@ -961,141 +753,28 @@ def delete_object(image, replica: ImageBackend) -> bool:
     )
     deleted = bool(results and results[0].get("code") == 0)
     if not deleted:
-        #: 驱动失败时调用方只丢掉返回值，于是「删除成功」的界面配上残留对象；
-        #: 至少留一条日志，能看出是 key 不对、凭证过期还是钩子没启用。
         detail = results[0].get("message") if results else "no storage driver"
         logger.warning(
             "delete %s on backend %s failed: %s",
-            replica.object_key,
+            image.object_key,
             backend.name,
             detail,
         )
     return deleted
 
 
-def queue_replicas(
-    app: Flask,
-    image_id: int,
-    backends: list[dict],
-    sha: str,
-    object_name: str,
-    stream: bytes,
-    upload_path: str,
-) -> None:
-    """Copy the object to the remaining backends without blocking the upload."""
-    if not backends:
-        return
-    payload = {
-        "image_id": image_id,
-        "backends": backends,
-        "sha": sha,
-        "object_name": object_name,
-        "stream": stream,
-        "upload_path": upload_path,
-    }
-    future = _REPLICA_POOL.submit(_write_replicas, app, payload)
-    _PENDING_REPLICAS.add(future)
-    future.add_done_callback(_PENDING_REPLICAS.discard)
-
-
-def flush_replicas(timeout: float = 30.0) -> None:
-    """Block until queued replica jobs finish (tests and graceful shutdown)."""
-    pending = list(_PENDING_REPLICAS)
-    if pending:
-        wait(pending, timeout=timeout)
-
-
-def _write_replicas(app: Flask, payload: dict) -> None:
-    with app.app_context():
-        image = Image.get_or_none(Image.id == payload["image_id"])
-        #: 图片可能已经被删除或已过期，那就没有必要再往别的后端写。
-        if image is None or image.status != STATUS_ENABLED or is_expired(image):
-            return
-        for backend in payload["backends"]:
-            try:
-                _write_replica(image, backend, payload)
-            except Exception:  # pragma: no cover - keep the loop alive
-                logger.exception("Replica to backend %s failed", backend.get("name"))
-
-
-def _write_replica(image: Image, backend: dict, payload: dict) -> None:
-    row = ImageBackend.get_or_none(
-        (ImageBackend.image == image) & (ImageBackend.backend == backend["id"])
-    )
-    if row is None:
-        try:
-            row = ImageBackend.create(
-                image=image,
-                backend=backend["id"],
-                state=STATE_STORING,
-                created_at=now(),
-            )
-        except IntegrityError:  # pragma: no cover - concurrent enqueue
-            row = ImageBackend.get_or_none(
-                (ImageBackend.image == image)
-                & (ImageBackend.backend == backend["id"])
-            )
-            if row is None:
-                return
-    if row.state == STATE_OK:
-        return
-
-    try:
-        result = save_object(
-            backend,
-            payload["sha"],
-            payload["object_name"],
-            payload["stream"],
-            payload["upload_path"],
-        )
-    except Exception as exc:  # pragma: no cover - driver specific
-        logger.exception("Replica save raised on backend %s", backend.get("name"))
-        result = {"code": 1, "message": str(exc)}
-
-    if result.get("code") == 0:
-        row.object_key = result.get("path") or ""
-        row.url = result.get("src")
-        row.size = result.get("size") or 0
-        row.etag = result.get("etag")
-        row.state = STATE_OK
-        row.last_error = None
-    else:
-        row.state = STATE_FAILED
-        row.last_error = str(
-            result.get("message") or result.get("msg") or "unknown error"
-        )[:255]
-    row.checked_at = now()
-    row.save()
-
-
-def local_path(replica: ImageBackend) -> Path | None:
-    if replica.backend.hook_name != LOCAL_DRIVER:
+def local_path(image) -> Path | None:
+    """Local filesystem path of an image, when its backend is ``up2local``."""
+    backend = backend_row(image)
+    if backend is None or backend.hook_name != LOCAL_DRIVER:
         return None
-    config = driver_backend(_as_dict(replica.backend)).get("config") or {}
-    path = Path(config["root"]) / replica.object_key
+    config = driver_backend(_as_dict(backend)).get("config") or {}
+    path = Path(config["root"]) / (image.object_key or "")
     return path if path.is_file() else None
 
 
-def replicas_for(image) -> list[ImageBackend]:
-    """Replicas in read order (backend priority, then id)."""
-    return list(
-        ImageBackend.select(ImageBackend, StorageBackend)
-        .join(StorageBackend)
-        .where(
-            (ImageBackend.image == image)
-            & (ImageBackend.state == "ok")
-            & (StorageBackend.enabled == True)  # noqa: E712
-        )
-        .order_by(StorageBackend.priority, ImageBackend.id)
-    )
-
-
 def _read_bytes(url: str, headers: dict | None = None) -> bytes | None:
-    """Fetch an object body in full; ``None`` on any transport error.
-
-    Only storage backends reach this path (their URLs are configured by an
-    operator, not raw user input), so there is no address validation here.
-    """
+    """Fetch an object body in full; ``None`` on any transport error."""
     try:
         response = requests.get(url, headers=headers, timeout=60, stream=True)
         response.raise_for_status()
@@ -1109,169 +788,19 @@ def _read_bytes(url: str, headers: dict | None = None) -> bytes | None:
         return None
 
 
-def read_object(image, replica: ImageBackend) -> bytes | None:
-    """Bytes of one replica: local file, public URL or signed private URL."""
-    path = local_path(replica)
+def read_object(image) -> bytes | None:
+    """Bytes of an image: local file, public URL or signed private URL."""
+    path = local_path(image)
     if path is not None:
         try:
             return path.read_bytes()
         except OSError:
             logger.warning("read local object %s failed", path, exc_info=True)
             return None
-    direct = public_src(replica)
+    direct = public_src(image)
     if direct is not None:
         return _read_bytes(direct)
-    signed = object_url(replica)
+    signed = object_url(image)
     if signed is not None:
         return _read_bytes(signed["url"], signed.get("headers"))
     return None
-
-
-def migrate_backend(
-    source: StorageBackend, target: StorageBackend, delete_source: bool = False
-) -> dict:
-    """Copy ``ok`` replicas from ``source`` to ``target``, optionally removing them.
-
-    The default is a safe copy: the source object and its replica row stay in
-    place, so an operator can verify the target before erasing anything. With
-    ``delete_source=True`` the source is cleaned up: redundant replicas are
-    dropped without a copy, and sole replicas are rewritten to ``target`` before
-    the source object is deleted, so no image ever loses its last copy.
-
-    Re-running is safe: an image that already has an ``ok`` target replica is
-    skipped, and every row change happens inside a transaction. Failed images
-    stay on the source and are picked up by the next run.
-    """
-    if source.id == target.id:
-        raise ApiError("source and target must differ", ErrorCode.PARAM_ERROR)
-    target_dict = _as_dict(target)
-    moved = copied = deleted = failed = skipped = 0
-    errors: list[str] = []
-    rows = (
-        ImageBackend.select(ImageBackend, StorageBackend)
-        .join(StorageBackend)
-        .where((ImageBackend.backend == source) & (ImageBackend.state == STATE_OK))
-    )
-    for replica in rows:
-        image = replica.image
-        #: 后台任务会重复触发：目标已有健康副本时直接跳过，不重传对象。
-        if not delete_source and ImageBackend.get_or_none(
-            (ImageBackend.image == image)
-            & (ImageBackend.backend == target)
-            & (ImageBackend.state == STATE_OK)
-        ):
-            skipped += 1
-            continue
-        #: 删除模式下，已有其它健康副本的图无需再复制，直接删源即可。
-        if delete_source:
-            others = [row for row in replicas_for(image) if row.id != replica.id]
-            if others:
-                #: 删不掉就保留源行，下次任务还能重试，避免出现无人认领的源对象。
-                if not delete_object(image, replica):
-                    failed += 1
-                    errors.append("%s: cannot delete source object" % image.sha)
-                    continue
-                with db.atomic():
-                    replica.delete_instance()
-                deleted += 1
-                continue
-        data = read_object(image, replica)
-        if data is None:
-            failed += 1
-            errors.append("%s: cannot read source object" % image.sha)
-            continue
-        key = replica.object_key or ""
-        result = save_object(
-            target_dict,
-            image.sha,
-            basename(key) or image.filename,
-            data,
-            dirname(key),
-        )
-        if result.get("code") != 0:
-            failed += 1
-            errors.append(
-                "%s: %s"
-                % (
-                    image.sha,
-                    result.get("message") or result.get("msg") or "save failed",
-                )
-            )
-            continue
-        fields = {
-            "object_key": result.get("path") or "",
-            "url": result.get("src"),
-            "size": result.get("size") or len(data),
-            "etag": result.get("etag"),
-            "state": STATE_OK,
-            "checked_at": now(),
-        }
-        if delete_source:
-            if not delete_object(image, replica):
-                failed += 1
-                errors.append("%s: cannot delete source object" % image.sha)
-                continue
-            with db.atomic():
-                for field, value in fields.items():
-                    setattr(replica, field, value)
-                replica.backend = target
-                replica.is_primary = True
-                replica.save()
-            moved += 1
-        else:
-            #: 复制模式：源副本原样保留，只在目标新建一条副本。非 ok 的残留行
-            #: 先清掉，避免撞 (image, backend) 唯一索引。
-            with db.atomic():
-                ImageBackend.delete().where(
-                    (ImageBackend.image == image) & (ImageBackend.backend == target)
-                ).execute()
-                ImageBackend.create(image=image, backend=target, **fields)
-            copied += 1
-    return {
-        "moved": moved,
-        "copied": copied,
-        "deleted": deleted,
-        "skipped": skipped,
-        "failed": failed,
-        "errors": errors,
-    }
-
-
-def queue_migration(
-    source: StorageBackend, target: StorageBackend, delete_source: bool = False
-) -> MigrationJob:
-    """Queue a migration, reusing an already active job for the same pair."""
-    if source.id == target.id:
-        raise ApiError("source and target must differ", ErrorCode.PARAM_ERROR)
-    active = MigrationJob.get_or_none(
-        (MigrationJob.source == source)
-        & (MigrationJob.target == target)
-        & (MigrationJob.delete_source == delete_source)
-        & (MigrationJob.status.in_([MIGRATION_PENDING, MIGRATION_RUNNING]))
-    )
-    if active is not None:
-        return active
-    return MigrationJob.create(
-        source=source, target=target, delete_source=delete_source
-    )
-
-
-def migration_payload(job: MigrationJob) -> dict:
-    """Serializable progress snapshot for the admin API."""
-    return {
-        "id": job.id,
-        "source": job.source.name,
-        "target": job.target.name,
-        "delete_source": job.delete_source,
-        "status": job.status,
-        "copied": job.copied,
-        "moved": job.moved,
-        "deleted": job.deleted,
-        "skipped": job.skipped,
-        "failed": job.failed,
-        "errors": job.errors or [],
-        "error": job.error,
-        "created_at": job.created_at,
-        "started_at": job.started_at,
-        "finished_at": job.finished_at,
-    }

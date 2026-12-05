@@ -30,8 +30,8 @@ DEFAULTS: dict[str, object] = {
     #: 背景遮罩透明度，``None`` 表示跟随站点设置。
     "bg_opacity": None,
     #: 防盗链：拦截公开图在 ``/raw/<sha>`` 上的外站引用。站点设置
-    #: ``link_mode=direct`` 时公开图走存储直链、不经过 sapic，这条规则也就管不到
-    #: 它；默认的 ``raw`` 模式才能全部覆盖。
+    #: ``link_mode=raw-jump`` 的 302 目标与默认 ``direct`` 的公开直链不经过 sapic，
+    #: 这条规则也就管不到它们；切到 ``raw-proxy`` 模式才能全部覆盖。
     "hotlink_enabled": False,
     #: 额外放行的引用域名，逗号分隔，支持 ``*.example.com``；本站域名永远放行。
     "hotlink_allow_hosts": "",

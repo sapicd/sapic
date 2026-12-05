@@ -17,15 +17,12 @@ from ..models import (
     AlbumShare,
     ApiToken,
     Image,
-    StorageBackend,
     UploadTicket,
     User,
-    UserBackend,
     UserSetting,
 )
 from ..models.base import now
 from ..models.image import STATUS_ENABLED
-from ..models.storage import SCOPE_USER
 from ..models.user import (
     STATUS_DISABLED,
     STATUS_NORMAL,
@@ -132,6 +129,7 @@ def create_user(
             nickname=username,
             is_admin=is_admin,
             status=status,
+            #: 新账号不落任何标签；展示、筛选与授权时按 ``DEFAULT_LABEL`` 分组。
             labels=[],
             created_at=now(),
             updated_at=now(),
@@ -556,18 +554,12 @@ def purge_user(user: User) -> None:
     """Delete an account together with everything it owns.
 
     Unlike ``delete_image`` (soft delete), the rows go away for real: the
-    username and the image ``sha`` have to become reusable, so replicas are
-    removed from the storage backends first. Images other people uploaded into
-    this account's albums are moved to their own default album instead of being
+    username and the image ``sha`` have to become reusable, so stored objects
+    are removed from the backend first. Images other people uploaded into this
+    account's albums are moved to their own default album instead of being
     dropped with the album.
     """
     album_ids = [album.id for album in Album.select().where(Album.owner == user)]
-    personal = [
-        backend.id
-        for backend in StorageBackend.select().where(
-            (StorageBackend.owner == user) & (StorageBackend.scope == SCOPE_USER)
-        )
-    ]
 
     with db.atomic():
         if album_ids:
@@ -596,16 +588,8 @@ def purge_user(user: User) -> None:
             ).execute()
             Album.delete().where(Album.id.in_(album_ids)).execute()
 
-        if personal:
-            UploadTicket.update(backend=None).where(
-                UploadTicket.backend.in_(personal)
-            ).execute()
-            UserBackend.delete().where(UserBackend.backend.in_(personal)).execute()
-            StorageBackend.delete().where(StorageBackend.id.in_(personal)).execute()
-
         ApiToken.delete().where(ApiToken.owner == user).execute()
         UserSetting.delete().where(UserSetting.user == user).execute()
-        UserBackend.delete().where(UserBackend.user == user).execute()
         user.delete_instance()
 
 

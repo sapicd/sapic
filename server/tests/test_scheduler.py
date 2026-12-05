@@ -55,7 +55,6 @@ def test_build_registers_all_jobs(app):
         "review_pending",
         "demo_rotate",
         "demo_purge_images",
-        "backend_migrate",
     }
     assert built.running is False
 
@@ -141,9 +140,8 @@ def test_status_api_lists_the_jobs(app, client):
         "review_pending",
         "demo_rotate",
         "demo_purge_images",
-        "backend_migrate",
     ]
-    assert [job["interval"] for job in data["jobs"]] == [600, 300, 86400, 2592000, 15]
+    assert [job["interval"] for job in data["jobs"]] == [600, 300, 86400, 2592000]
     assert all(job["next_run_at"] is None for job in data["jobs"])
 
 

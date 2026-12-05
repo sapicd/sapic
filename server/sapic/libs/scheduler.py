@@ -29,19 +29,11 @@ from apscheduler.schedulers.background import BackgroundScheduler
 from flask import Flask, current_app
 
 from ..basis.vars import DATA_DIR
-from ..models import MigrationJob, User
+from ..models import User
 from ..models.base import now
-from ..models.storage import (
-    MIGRATION_DONE,
-    MIGRATION_FAILED,
-    MIGRATION_PENDING,
-    MIGRATION_RUNNING,
-)
-from .cache import invalidate_all_raw
 from .images import purge_expired, purge_user_images
 from .review import moderator_names, review_pending
 from .settings import get_setting
-from .storage import migrate_backend
 from .users import normalize_username, rotate_demo_password
 
 try:  # pragma: no cover - POSIX everywhere sapic is deployed
@@ -65,9 +57,6 @@ FIRST_DEMO_PURGE_DELAY = 90
 #: 这样后台改完不用重启调度器（多 worker 只有 leader 在跑）。
 DEMO_ROTATE_TICK = 60
 DEMO_PURGE_TICK = 60
-#: 迁移任务本身可能很长，每个 tick 只领一个，避免调度线程被占满。
-BACKEND_MIGRATE_TICK = 15
-FIRST_MIGRATE_DELAY = 5
 
 #: Job ids in display order; the admin page labels them by id.
 JOB_IDS = (
@@ -75,7 +64,6 @@ JOB_IDS = (
     "review_pending",
     "demo_rotate",
     "demo_purge_images",
-    "backend_migrate",
 )
 
 _handle = None
@@ -317,80 +305,6 @@ def run_demo_purge(app: Flask, force: bool = False) -> dict:
         return result
 
 
-def _invalidate_after_migration() -> None:
-    """A completed migration may have changed which replica serves a URL."""
-    try:
-        invalidate_all_raw()
-    except Exception:
-        logger.exception("cannot invalidate raw cache after migration")
-
-
-def run_backend_migrate(app: Flask, limit: int = 1) -> dict:
-    """Drain queued replica migrations, claiming each job atomically.
-
-    The queue lives in the database so any worker can submit a job while only
-    the elected scheduler executes it. A claim is a conditional status update,
-    so a manual "run now" racing with a tick can never run the same job twice.
-    """
-    summary = {"done": 0, "failed": 0, "skipped": 0}
-    with app.app_context():
-        try:
-            query = (
-                MigrationJob.select()
-                .where(MigrationJob.status == MIGRATION_PENDING)
-                .order_by(MigrationJob.created_at, MigrationJob.id)
-            )
-            if limit is not None:
-                query = query.limit(limit)
-            for job in query:
-                claimed = (
-                    MigrationJob.update(
-                        status=MIGRATION_RUNNING, started_at=now()
-                    )
-                    .where(
-                        (MigrationJob.id == job.id)
-                        & (MigrationJob.status == MIGRATION_PENDING)
-                    )
-                    .execute()
-                )
-                if not claimed:
-                    continue
-                try:
-                    result = migrate_backend(
-                        job.source, job.target, delete_source=job.delete_source
-                    )
-                except Exception as exc:
-                    logger.warning(
-                        "backend migration %d failed: %s", job.id, exc, exc_info=True
-                    )
-                    job.status = MIGRATION_FAILED
-                    job.error = str(exc)[:255]
-                    job.finished_at = now()
-                    job.save()
-                    summary["failed"] += 1
-                    _invalidate_after_migration()
-                    continue
-                job.status = MIGRATION_DONE
-                job.copied = result["copied"]
-                job.moved = result["moved"]
-                job.deleted = result["deleted"]
-                job.skipped = result["skipped"]
-                job.failed = result["failed"]
-                job.errors = result["errors"]
-                job.finished_at = now()
-                job.save()
-                summary["done"] += 1
-                summary["skipped"] += result["skipped"]
-                _invalidate_after_migration()
-        except Exception:
-            logger.exception("scheduled backend migration drain failed")
-            _invalidate_after_migration()
-            _record("backend_migrate", False, None)
-            return summary
-        _record("backend_migrate", True, summary)
-        return summary
-
-
 def run_job(app: Flask, job_id: str, limit: int | None = None) -> dict:
     """Run one job synchronously (the admin page's "run now" button).
 
@@ -408,8 +322,6 @@ def run_job(app: Flask, job_id: str, limit: int | None = None) -> dict:
         return {"job": job_id, "demo": run_demo_rotate(app, force=True)}
     if job_id == "demo_purge_images":
         return {"job": job_id, "purge": run_demo_purge(app, force=True)}
-    if job_id == "backend_migrate":
-        return {"job": job_id, **run_backend_migrate(app)}
     raise KeyError(job_id)
 
 
@@ -504,12 +416,6 @@ def job_specs(app: Flask) -> tuple[tuple[str, object, int, int], ...]:
             run_demo_purge,
             DEMO_PURGE_TICK,
             FIRST_DEMO_PURGE_DELAY,
-        ),
-        (
-            "backend_migrate",
-            run_backend_migrate,
-            BACKEND_MIGRATE_TICK,
-            FIRST_MIGRATE_DELAY,
         ),
     )
 

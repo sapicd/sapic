@@ -188,13 +188,16 @@ server {
   （映射 `MAX_CONTENT_LENGTH`）、站点设置里按媒体类型的单文件上限
   （`upload_image_max_size` / `upload_video_max_size`）。multipart 有额外开销，进程级上限要比
   站点上限略大。
-- **防盗链 / 限速 / IP 控制**：默认 `link_mode=raw`，所有图片都经 `/raw/`，三层规则因此全在
-  本站生效——防盗链由用户在「个性化」里为自己的公开图开启（「Referer 允许空来源」在后台），
+- **防盗链 / 限速 / IP 控制**：默认 `link_mode=direct`（直链），公开图的字节不经过 sapic，
+  防盗链与 `/raw` 限速只作用于仍走 `/raw` 的请求；要让三层规则覆盖每一次读取，请在后台把
+  图片访问模式切到「RAW代理」（`raw-proxy`）。`raw-jump` 模式下公开图会 302 到存储直链，
+  之后的请求同样不再经过 sapic。
+  防盗链由用户在「个性化」里为自己的公开图开启（「Referer 允许空来源」在后台），
   IP 访问控制是全站规则（所有页面、API 与 `/raw`），`/raw` 另有独立的每分钟限速；
   User-Agent 过滤也默认开启。配置都在后台「站点设置 → 安全」。nginx 只要原样转发 `Referer`
   与真实客户端 IP（`set_real_ip_from` + `X-Forwarded-For`，并开 `sapic_proxyfix=1`），
-  不要清空 `Referer`。切到 `link_mode=direct`（或图片被直接引用存储直链）时 sapic 不在链路上，
-  需要在 CDN/静态服务器侧另外配置：
+  不要清空 `Referer`。默认的 `direct`、切到 `link_mode=raw-jump`（或图片被直接引用存储直链）时，
+  直链 / 302 之后 sapic 不在链路上，需要在 CDN/静态服务器侧另外配置：
 
   ```nginx
   location /upload/ {

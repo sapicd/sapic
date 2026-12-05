@@ -19,6 +19,7 @@ from ..libs.images import (
     create_image,
     download_image,
     fetch_limit_mb,
+    fetch_proxy_allowed,
     resolve_expire_seconds,
     serialize_image,
     uploads_enabled,
@@ -61,12 +62,13 @@ def upload():
     else:
         #: URL 上传由服务端抓取：下载前还不知道类型，先按两类里较大的上限截断，
         #: 拿到真实文件名后再走 check_upload_limits 按类型判定。
-        #: 站点配置的抓取代理只给管理员用：走代理时地址由代理解析，本站的
-        #: 地址校验看不到，不能开放给普通用户与匿名上传。
+        #: 抓取代理默认只给管理员；管理员可在站点设置里把使用权限开放给指定
+        #: 用户标签。匿名上传永远直连：没有账号可授权，代理自行解析地址会绕开
+        #: 本站的地址校验。
         stream, filename, mime = download_image(
             remote_url,
             fetch_limit_mb() * 1024 * 1024,
-            allow_proxy=bool(user and user.is_admin),
+            allow_proxy=fetch_proxy_allowed(user),
         )
 
     if not stream:

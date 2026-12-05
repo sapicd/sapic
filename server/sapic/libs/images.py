@@ -33,7 +33,7 @@ from werkzeug.utils import secure_filename
 
 from ..basis.db import db
 from ..basis.errors import ApiError, ErrorCode
-from ..models import Album, AlbumShare, Image, ImageBackend, StorageBackend
+from ..models import Album, AlbumShare, Image, StorageBackend
 from ..models.album import VISIBILITY_PUBLIC
 from ..models.base import now
 from ..models.image import (
@@ -44,19 +44,18 @@ from ..models.image import (
     not_expired,
 )
 from ..models.storage import STATE_OK
-from ..utils.common import parse_proxy_url
+from ..utils.common import effective_labels, parse_proxy_url
 from .albums import resolve_album, share_for
 from .cache import invalidate_raw
 from .hook import get_hook_manager
 from .media import image_size, strip_metadata
-from .settings import UPLOAD_FILENAME_MODES, get_setting
+from .settings import LINK_MODE_DIRECT, UPLOAD_FILENAME_MODES, get_setting, link_mode
 from .storage import (
+    backend_row,
     delete_object,
     driver_backend,
-    list_backends,
-    queue_replicas,
     replica_link,
-    replicas_for,
+    resolve_upload_backend,
     save_object,
     thumb_suffix,
 )
@@ -194,54 +193,34 @@ def tag_condition(tag: str):
     return SQL("tags LIKE ?", (pattern,))
 
 
-def _public_replica_link(
-    rows: list[ImageBackend],
-) -> tuple[str, ImageBackend] | None:
-    """Direct link of the primary replica, when it is anonymous-readable.
+def _public_replica_link(image: Image) -> str | None:
+    """Direct link of the image, only when its single backend is world-readable.
 
-    The primary replica is the one the UI marks as 主副本 and the one ``/raw``
-    would read first, so using any other replica's link would disagree with the
-    served bytes and could bypass a private backend's visibility check. A
-    primary that has no anonymous link (local storage or a private bucket)
-    keeps the image behind ``/raw``. ``replica_link`` fills in ``domain/key``
-    for rows written before the backend had a domain.
+    ``replica_link`` fills in ``domain/<object_key>`` for rows written before
+    the backend had a domain. A local or private backend has no anonymous link,
+    so the image stays behind ``/raw``.
     """
-    for replica in rows:
-        if replica.is_primary:
-            link = replica_link(replica)
-            return (link, replica) if link else None
-    #: 存量数据可能没有主副本标记：沿用读取顺序的第一个，保持旧行为。
-    if rows:
-        link = replica_link(rows[0])
-        return (link, rows[0]) if link else None
-    return None
+    return replica_link(image)
 
 
 def raw_link_mode() -> bool:
-    """Whether outbound links must go through ``/raw/<sha>``.
+    """Whether published addresses go through ``/raw/<sha>``.
 
-    ``raw`` (the default) keeps every image behind one endpoint, which is the
-    only way the site-wide hotlink / IP / rate-limit rules can cover them all.
-    ``direct`` returns the storage link for public images: one hop less, but
-    those URLs leave sapic's control (the bucket or its CDN must then enforce
-    its own referer rules).
+    Both ``raw-proxy`` (full proxy) and ``raw-jump`` (public redirect) keep the
+    published address on sapic, so hotlink / IP / rate-limit rules still apply.
+    Only ``direct`` hands the storage link straight to the browser for public
+    images, leaving sapic (and its rules) out of the data path.
     """
-    return str(get_setting("link_mode") or "raw").strip().lower() != "direct"
+    return link_mode() != LINK_MODE_DIRECT
 
 
-def image_src(
-    image: Image,
-    album: Album | None = None,
-    replicas: list[ImageBackend] | None = None,
-) -> str:
+def image_src(image: Image, album: Album | None = None) -> str:
     """Direct link for public images in ``direct`` mode, else ``/raw/<sha>``.
 
-    Public payloads link to the primary replica (or the next world-readable
-    one), which keeps sapic out of the data path; private images — and every
-    image living only on a ``private`` backend — must stay behind ``/raw/<sha>``
-    so the visibility check keeps applying. In ``raw`` mode the same address is
-    handed out for public images too, so ``/raw`` remains the single exit where
-    access rules are enforced.
+    ``raw-proxy`` and ``raw-jump`` both publish ``/raw/<sha>`` for every image;
+    the difference is what that endpoint does once the request arrives. Private
+    images — and every image on a ``private`` backend — stay behind
+    ``/raw/<sha>`` in all three modes so the visibility check keeps applying.
     """
     if album is None:
         album = image.album
@@ -252,38 +231,32 @@ def image_src(
         #: 外链登记的图片字节不在 sapic，公开图直接指向源站。
         if image.source_url:
             return image.source_url
-        rows = replicas if replicas is not None else replicas_for(image)
-        found = _public_replica_link(rows)
-        if found:
-            return found[0]
+        link = _public_replica_link(image)
+        if link:
+            return link
     return public_url(image.sha)
 
 
 def image_thumb(
     image: Image,
     album: Album | None = None,
-    replicas: list[ImageBackend] | None = None,
     src: str | None = None,
 ) -> str | None:
-    """List thumbnail: the primary replica through the backend's suffix.
+    """List thumbnail: the image's backend link plus its processing suffix.
 
-    Visibility is left entirely to :func:`image_src` — comparing the result with
-    the top replica keeps both in lockstep instead of repeating the album/override
-    rules here. A private bucket or local storage has no suffix to append, so it
-    gets ``None`` and the list falls back to the original image.
-
-    In ``raw`` mode the suffix cannot live on the published address (``/raw`` is
-    sapic's own route), so the flag ``?thumb=1`` is used and ``/raw`` appends the
-    backend suffix to the redirect target.
+    A private bucket or local storage has no suffix to append, so it gets
+    ``None`` and the list falls back to the original image. In ``raw-proxy`` /
+    ``raw-jump`` mode the suffix cannot live on the published address (``/raw``
+    is sapic's own route), so ``?thumb=1`` is used and ``/raw`` appends the
+    suffix to the storage URL before redirecting or relaying it.
     """
     if image.is_video:
         return None
-    rows = replicas if replicas is not None else replicas_for(image)
-    found = _public_replica_link(rows)
-    if not found:
+    link = _public_replica_link(image)
+    if not link:
         return None
-    link, replica = found
-    suffix = thumb_suffix(replica.backend)
+    backend = backend_row(image)
+    suffix = thumb_suffix(backend)
     if not suffix:
         return None
     if raw_link_mode():
@@ -327,10 +300,9 @@ def share_templates(
 def serialize_image(
     image: Image,
     album: Album | None = None,
-    replicas: list[ImageBackend] | None = None,
     with_thumb: bool = False,
 ) -> dict:
-    src = image_src(image, album, replicas)
+    src = image_src(image, album)
     return {
         "sha": image.sha,
         "filename": image.filename,
@@ -365,7 +337,7 @@ def serialize_image(
         "src": src,
         #: 列表页的缩略图直链：只有公开直链且后端配了处理后缀时才有值。
         #: ``src`` / ``tpl`` 始终是原图，分享出去的链接不能被缩小。
-        "thumb": image_thumb(image, album, replicas, src=src) if with_thumb else None,
+        "thumb": image_thumb(image, album, src=src) if with_thumb else None,
         #: 详情页的「分享代码」区块；模板里的地址就是上面的 src。
         "tpl": share_templates(
             src,
@@ -383,37 +355,19 @@ def album_serializer():
     constant number of queries instead of two per row.
     """
     albums: dict[int, Album | None] = {}
-    replicas: dict[int, list[ImageBackend]] = {}
 
     def prefetch(rows: list[Image]) -> None:
-        ids = [row.id for row in rows]
-        if not ids:
+        if not rows:
             return
         for album_id in {row.album_id for row in rows if row.album_id}:
             albums[album_id] = Album.get_or_none(Album.id == album_id)
-        for replica in (
-            ImageBackend.select(ImageBackend, StorageBackend)
-            .join(StorageBackend)
-            .where(
-                (ImageBackend.image.in_(ids))
-                & (ImageBackend.state == STATE_OK)
-                & (StorageBackend.enabled == True)  # noqa: E712
-            )
-            .order_by(StorageBackend.priority, ImageBackend.id)
-        ):
-            replicas.setdefault(replica.image_id, []).append(replica)
 
     def serialize(image: Image) -> dict:
         if image.album_id and image.album_id not in albums:
             albums[image.album_id] = Album.get_or_none(Album.id == image.album_id)
         #: 列表页与广场共用这个序列化器，缩略图只在这里输出；详情页与上传
         #: 响应走 ``serialize_image`` 的默认参数，只给原图。
-        return serialize_image(
-            image,
-            albums.get(image.album_id),
-            replicas.get(image.id),
-            with_thumb=True,
-        )
+        return serialize_image(image, albums.get(image.album_id), with_thumb=True)
 
     return serialize, prefetch
 
@@ -427,6 +381,8 @@ REMOTE_USER_AGENT = "sapic/url-fetch"
 
 #: 站点设置：URL 上传的服务端抓取直连失败后改走的代理（单个 http(s) 地址）。
 UPLOAD_FETCH_PROXY_KEY = "upload_fetch_proxy"
+#: 站点设置：除管理员外，允许使用上述代理的用户标签。
+UPLOAD_FETCH_PROXY_LABELS_KEY = "upload_fetch_proxy_labels"
 
 #: Content-Type 兜底：URL 里没有可用后缀时按响应头补一个，供后缀白名单校验。
 MIME_EXTS = {
@@ -615,6 +571,30 @@ def fetch_proxy() -> str:
         return ""
 
 
+def fetch_proxy_allowed(user) -> bool:
+    """Whether this account may fall back to the outbound download proxy.
+
+    Administrators always can; other signed-in accounts need one of the tags in
+    ``upload_fetch_proxy_labels``. Untagged accounts match the reserved
+    ``default`` tag, so new registrations can be granted too. Anonymous uploads
+    stay direct — there is no account to authorise. The proxy resolves and
+    connects on its own, so this is an explicit grant rather than a default
+    for every user.
+    """
+    if user is None:
+        return False
+    if user.is_admin:
+        return True
+    allowed = get_setting(UPLOAD_FETCH_PROXY_LABELS_KEY) or []
+    if not isinstance(allowed, (list, tuple)) or not allowed:
+        return False
+    labels = effective_labels(getattr(user, "labels", None))
+    return any(
+        isinstance(item, str) and item.strip().lower() in labels
+        for item in allowed
+    )
+
+
 class _Unreachable(Exception):
     """An attempt another transport may still get through.
 
@@ -744,9 +724,10 @@ def open_remote(
 
     A user supplied URL is fetched directly; ``allow_proxy`` opts into the
     configured proxy as a fallback when the direct attempt produced nothing
-    usable (network error or HTTP error status). Only administrators get that,
-    because a proxied fetch is resolved and connected by the proxy and so is
-    outside every check this module makes.
+    usable (network error or HTTP error status). The upload view grants it to
+    administrators and to explicitly authorised user tags only, because a
+    proxied fetch is resolved and connected by the proxy and so is outside
+    every check this module makes.
     """
 
     def attempt(proxy_url: str):
@@ -808,7 +789,7 @@ def download_image(
 
     This is the user-facing path: name only (no address literals), no redirects,
     and the outbound proxy only when ``allow_proxy`` says the caller is allowed
-    to use it (administrators).
+    to use it (administrators and explicitly authorised user tags).
     """
 
     def attempt(proxy_url: str):
@@ -1020,10 +1001,10 @@ def create_image(
     sha = make_sha(filename)
     object_name = object_name_for(filename, stream, sha)
     upload_path = upload_path or upload_path_for(owner)
-    backends = list_backends(owner)
-    primary = backends[0]
+    #: 单后端：标签命中优先，否则管理员指定的兜底后端；两者都不可用即 503。
+    backend = resolve_upload_backend(owner)
 
-    result = save_object(primary, sha, object_name, stream, upload_path)
+    result = save_object(backend, sha, object_name, stream, upload_path)
     if result.get("code") != 0:
         #: 驱动的异常可能带本机路径或桶名，只进日志；响应给通用消息。
         logger.warning(
@@ -1045,34 +1026,28 @@ def create_image(
                 album=album,
                 filename=filename,
                 title=(title or "")[:255],
-                size=len(stream),
                 mime=(mime or "")[:64],
                 is_video=suffix in VIDEO_EXTS,
                 width=dimensions[0] if dimensions else None,
                 height=dimensions[1] if dimensions else None,
                 status=STATUS_ENABLED,
                 visibility=None,
+                backend_id=backend["id"],
+                object_key=result.get("path") or "",
+                object_url=result.get("src"),
+                size=result.get("size") or len(stream),
+                etag=result.get("etag"),
+                store_state=STATE_OK,
                 created_at=now(),
                 updated_at=now(),
                 expire_at=expire_at,
             )
-            ImageBackend.create(
-                image=image,
-                backend=primary["id"],
-                object_key=result.get("path") or "",
-                url=result.get("src"),
-                size=result.get("size") or len(stream),
-                etag=result.get("etag"),
-                is_primary=True,
-                state=STATE_OK,
-                created_at=now(),
-            )
     except Exception:
         #: Best-effort compensation to avoid orphaned objects.
-        runtime = driver_backend(primary)
+        runtime = driver_backend(backend)
         get_hook_manager().call(
             "upimg_delete",
-            include=[primary["hook_name"]],
+            include=[backend["hook_name"]],
             sha=sha,
             upload_path="",
             filename=filename,
@@ -1081,18 +1056,6 @@ def create_image(
             backend=runtime,
         )
         raise
-
-    #: 其余启用的后端异步补副本：失败只记录在副本行上，不影响本次上传。
-    if len(backends) > 1 and get_setting("storage_replica"):
-        queue_replicas(
-            current_app._get_current_object(),
-            image.id,
-            backends[1:],
-            sha,
-            object_name,
-            stream,
-            upload_path,
-        )
     return image
 
 
@@ -1324,7 +1287,7 @@ def user_image_counts(user_ids: list[int]) -> dict[int, int]:
 
 
 def delete_image(image: Image) -> None:
-    """Soft delete metadata, then remove every replica."""
+    """Soft delete metadata, then remove the single stored object."""
     #: 先失效 /raw 的解析缓存：删除后不能再有 30 秒的 302 窗口。
     invalidate_raw(image.sha)
     image.status = STATUS_DELETED
@@ -1332,11 +1295,8 @@ def delete_image(image: Image) -> None:
     image.updated_at = now()
     image.save(only=[Image.status, Image.deleted_at, Image.updated_at])
 
-    for replica in list(image.replicas):
-        #: 只有成功的副本才真的有对象要删（storing/failed 的没有落盘）。
-        if replica.state == STATE_OK:
-            delete_object(image, replica)
-        replica.delete_instance()
+    if image.store_state == STATE_OK and not image.source_url:
+        delete_object(image)
 
 
 def expired_query():

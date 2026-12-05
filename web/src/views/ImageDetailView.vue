@@ -29,7 +29,7 @@ const router = useRouter()
 const site = useSiteStore()
 
 const image = ref(null)
-const replicas = ref([])
+const storage = ref(null)
 const loading = ref(false)
 const saving = ref(false)
 const form = reactive({
@@ -78,7 +78,7 @@ async function load() {
   try {
     const data = await api.get(`/images/${route.params.sha}`)
     image.value = data?.image || null
-    replicas.value = image.value?.replicas || []
+    storage.value = image.value?.storage || null
     form.title = image.value?.title || ''
     //: 空串表示没有单图覆盖，可见性跟随相册。
     form.visibility = image.value?.visibility || ''
@@ -170,6 +170,11 @@ function copy() {
   copyText(srcUrl.value)
 }
 
+function openLink() {
+  if (!srcUrl.value) return
+  window.open(srcUrl.value, '_blank')
+}
+
 //: /raw/<sha> 是 sapic 的出口，出现它有三种原因：私有图必须靠它鉴权；
 //: 统一 /raw 模式下这是全站策略；直链模式下则是后端没配加速域名。
 const srcIsRaw = computed(() => {
@@ -185,8 +190,8 @@ const linkHint = computed(() => {
   if (!srcIsRaw.value) return ''
   //: 非公开图（私有 / 共享）的 /raw 是鉴权出口。
   if (effective.value.value !== 'public') return t('detail.privateHint')
-  //: 公开图走 /raw：统一出口是策略，直链模式下才是「出不了直链」。
-  return site.linkMode === 'raw' ? t('detail.unifiedHint') : t('detail.proxyHint')
+  //: raw-proxy / raw-jump 都把公开图收在 /raw 出口；direct 下仍落到 /raw 说明没有可用直链。
+  return site.linkMode === 'direct' ? t('detail.proxyHint') : t('detail.unifiedHint')
 })
 
 //: 模板由后端按 v1 的 gen_url_tpl 生成；src 是相对地址时补全，复制出去才可用。
@@ -219,7 +224,10 @@ onMounted(load)
         <div v-if="image?.title" class="page__subtitle">{{ image.filename }}</div>
       </div>
       <div class="detail-actions">
-        <el-button :disabled="!image" @click="copy">{{ t('common.copyLink') }}</el-button>
+        <el-button-group>
+          <el-button :disabled="!image" @click="copy">{{ t('common.copyLink') }}</el-button>
+          <el-button :disabled="!image" @click="openLink">{{ t('common.openLink') }}</el-button>
+        </el-button-group>
         <el-button @click="router.back()">
           {{ t('detail.backToList') }}
         </el-button>
@@ -347,61 +355,58 @@ onMounted(load)
         </el-descriptions>
 
         <el-descriptions
-          v-if="replicas.length"
-          :title="t('detail.replicas')"
+          v-if="storage"
+          :title="t('detail.storage')"
           :column="1"
           :label-width="80"
           size="small"
           border
           class="detail-sheet detail-block"
         >
-          <el-descriptions-item v-for="replica in replicas" :key="replica.backend">
-            <!-- 对象路径占位太长，悬浮在副本名上提示，行内只保留状态 -->
+          <el-descriptions-item>
+            <!-- 对象路径占位太长，悬浮在后端名上提示，行内只保留状态 -->
             <template #label>
-              <el-tooltip v-if="replica.key" :content="replica.key" placement="top">
-                <span class="replica-label">{{ replica.backend }}</span>
+              <el-tooltip v-if="storage.key" :content="storage.key" placement="top">
+                <span class="replica-label">{{ storage.backend }}</span>
               </el-tooltip>
-              <span v-else>{{ replica.backend }}</span>
+              <span v-else>{{ storage.backend }}</span>
             </template>
             <el-tag
               size="small"
-              :type="replica.state === 'ok' ? 'success' : 'info'"
+              :type="storage.state === 'ok' ? 'success' : 'info'"
               effect="plain"
             >
-              {{ replica.state }}
+              {{ storage.state }}
             </el-tag>
-            <span v-if="replica.is_primary" class="detail-info__muted">
-              {{ t('detail.primaryReplica') }}
+            <span v-if="storage.size" class="detail-info__muted">
+              {{ formatSize(storage.size) }}
             </span>
-            <span v-if="replica.size" class="detail-info__muted">
-              {{ formatSize(replica.size) }}
-            </span>
-            <!--: 只有匿名可读的副本才有直链；私有桶 / 未配加速域名统一走 /raw。 -->
+            <!--: 只有匿名可读的后端才有直链；私有桶 / 未配加速域名统一走 /raw。 -->
             <el-tooltip
-              v-if="replica.link"
-              :content="replica.link"
+              v-if="storage.link"
+              :content="storage.link"
               placement="top"
             >
               <el-link
                 class="replica-copy"
                 type="primary"
                 :underline="false"
-                @click="copyText(replica.link)"
+                @click="copyText(storage.link)"
               >
-                {{ t('detail.copyReplicaLink') }}
+                {{ t('detail.copyObjectLink') }}
               </el-link>
             </el-tooltip>
             <el-tooltip
               v-else
-              :content="t('detail.replicaPrivateHint')"
+              :content="t('detail.objectPrivateHint')"
               placement="top"
             >
               <span class="replica-copy replica-copy--empty">
                 {{ t('detail.noDirectLink') }}
               </span>
             </el-tooltip>
-            <div v-if="replica.error" class="replica-meta replica-meta--error">
-              {{ replica.error }}
+            <div v-if="storage.error" class="replica-meta replica-meta--error">
+              {{ storage.error }}
             </div>
           </el-descriptions-item>
         </el-descriptions>

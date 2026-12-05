@@ -10,7 +10,7 @@ from .base import BaseModel, JSONTextField, now
 from .image import Image
 from .setting import Setting
 from .share import AlbumShare
-from .storage import ImageBackend, MigrationJob, StorageBackend, UserBackend
+from .storage import StorageBackend
 from .token import ApiToken, UploadTicket
 from .user import User, UserSetting
 
@@ -20,9 +20,6 @@ ALL_MODELS = [
     Album,
     Image,
     StorageBackend,
-    UserBackend,
-    ImageBackend,
-    MigrationJob,
     UploadTicket,
     ApiToken,
     AlbumShare,
@@ -36,14 +33,11 @@ __all__ = [
     "ApiToken",
     "BaseModel",
     "Image",
-    "ImageBackend",
     "JSONTextField",
-    "MigrationJob",
     "Setting",
     "StorageBackend",
     "UploadTicket",
     "User",
-    "UserBackend",
     "UserSetting",
     "now",
 ]

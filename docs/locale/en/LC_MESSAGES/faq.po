@@ -3,7 +3,6 @@
 # This file is distributed under the same license as the sapic package.
 # FIRST AUTHOR <EMAIL@ADDRESS>, 2026.
 #
-#, fuzzy
 msgid ""
 msgstr ""
 "Project-Id-Version: sapic 2.0.0-pre\n"
@@ -137,7 +136,6 @@ msgid "OIDC 回调 400 `invalid oidc state`"
 msgstr "OIDC callback returns 400 `invalid oidc state`"
 
 #: ../../faq.md
-#, fuzzy
 msgid "回调域名/协议与发起时不一致：检查 `sapic_proxyfix`、外层 TLS 透传与 OIDC 服务端登记的回调地址"
 msgstr ""
 "The callback domain or scheme differs from the one used to start the "
@@ -242,11 +240,12 @@ msgid "URL 上传报 `remote fetch failed`"
 msgstr "URL upload reports `remote fetch failed`"
 
 #: ../../faq.md
-msgid "服务端抓取只接受域名（IP 字面量直接拒）、不跟随重定向；内网地址会被拦，管理员才可用站点代理兜底"
+msgid "服务端抓取只接受域名（IP 字面量直接拒）、不跟随重定向；内网地址会被拦，管理员及 `upload_fetch_proxy_labels` 授权的标签用户才可用站点代理兜底"
 msgstr ""
 "Server-side fetching accepts domains only (IP literals are rejected) and "
 "does not follow redirects; private addresses are blocked, and only "
-"administrators can fall back to the site proxy"
+"administrators and users with a tag listed in `upload_fetch_proxy_labels` "
+"can fall back to the site proxy"
 
 #: ../../faq.md
 msgid "上传成功但状态码不是 200"
@@ -293,12 +292,16 @@ msgstr ""
 "the allowed referrers, or turn the switch off"
 
 #: ../../faq.md
-msgid "公开图的链接也是 `/raw/<sha>`"
+msgid ""
+"默认 `link_mode=direct`（直链）会把存储地址直接给浏览器；本地 / 私有后端没有可用直链时才回落 `/raw/<sha>`。在后台「图片访问模式」切「RAW代理」可让所有图片都由 sapic 转发（防盗链、IP 访问控制与限速才能覆盖每次读取），切「RAW跳转」则对外仍是 `/raw/<sha>`、公开图 302 到存储直链"
 msgstr ""
-
-#: ../../faq.md
-msgid "默认 `link_mode=raw`：统一出口才能让防盗链、IP 访问控制与限速覆盖全部图片；需要存储直链请在后台切「外链模式」"
-msgstr ""
+"`link_mode` defaults to `direct` (direct link), which delivers the storage "
+"address straight to the browser; it only falls back to `/raw/<sha>` for "
+"local backends or private backends with no usable direct link. Switch to "
+"RAW proxy in the admin under Link mode to have all image bytes forwarded "
+"by sapic (so that hotlink protection, IP access control and rate limiting "
+"cover every read). RAW jump keeps `/raw/<sha>` externally but 302-redirects "
+"public images to the storage direct link."
 
 #: ../../faq.md
 msgid "`/raw` 返回 429"

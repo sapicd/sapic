@@ -3,7 +3,6 @@
 # This file is distributed under the same license as the sapic package.
 # FIRST AUTHOR <EMAIL@ADDRESS>, 2026.
 #
-#, fuzzy
 msgid ""
 msgstr ""
 "Project-Id-Version: sapic 2.0.0-pre\n"
@@ -78,7 +77,6 @@ msgid "依赖"
 msgstr "Dependencies"
 
 #: ../../deploy.md
-#, fuzzy
 msgid ""
 "`server/requirements/prod.txt`（离线可用 `base.txt` + "
 "gunicorn/gevent/setproctitle）"
@@ -275,25 +273,33 @@ msgstr ""
 
 #: ../../deploy.md:191
 msgid ""
-"**防盗链 / 限速 / IP 控制**：默认 `link_mode=raw`，所有图片都经 `/raw/`，三层规则因此全在 "
-"本站生效——防盗链由用户在「个性化」里为自己的公开图开启（「Referer 允许空来源」在后台）， IP 访问控制是全站规则（所有页面、API 与"
+"**防盗链 / 限速 / IP 控制**：默认 `link_mode=direct`（直链），公开图的字节不经过 sapic， "
+"防盗链与 `/raw` 限速只作用于仍走 `/raw` 的请求；要让三层规则覆盖每一次读取，请在后台把 "
+"图片访问模式切到「RAW代理」（`raw-proxy`）。`raw-jump` 模式下公开图会 302 到存储直链， "
+"之后的请求同样不再经过 sapic。 "
+"防盗链由用户在「个性化」里为自己的公开图开启（「Referer 允许空来源」在后台）， IP 访问控制是全站规则（所有页面、API 与"
 " `/raw`），`/raw` 另有独立的每分钟限速； User-Agent 过滤也默认开启。配置都在后台「站点设置 → 安全」。nginx "
 "只要原样转发 `Referer` 与真实客户端 IP（`set_real_ip_from` + `X-Forwarded-For`，并开 "
-"`sapic_proxyfix=1`）， 不要清空 `Referer`。切到 `link_mode=direct`（或图片被直接引用存储直链）时 "
-"sapic 不在链路上， 需要在 CDN/静态服务器侧另外配置："
+"`sapic_proxyfix=1`）， 不要清空 `Referer`。默认的 `direct`、切到 `link_mode=raw-jump`（或图片被直接引用存储直链）时， "
+"直链 / 302 之后 sapic 不在链路上，需要在 CDN/静态服务器侧另外配置："
 msgstr ""
-"**Hotlink / rate limiting / IP control**: with the default `link_mode=raw`, "
-"all images pass through `/raw/`, so these rules all apply on this site — "
-"users enable hotlink protection for their public images under Preferences "
+"**Hotlink / rate limiting / IP control**: with the default `link_mode=direct`, "
+"public image bytes do not pass through sapic, so hotlink protection and "
+"`/raw` rate limiting only affect requests that still go through `/raw`. To "
+"have all three rules cover every read, switch to RAW proxy (`raw-proxy`) "
+"in the admin. In `raw-jump` mode, public images are 302 redirected to the "
+"storage direct link and subsequent requests likewise bypass sapic. "
+"Users enable hotlink protection for their public images under Preferences "
 "(\"Allow empty Referer\" is site-wide), IP access control is a site-wide "
 "rule covering all pages, APIs, and `/raw`, and `/raw` has a separate "
 "per-minute rate limit. User-Agent filtering is also enabled by default. "
 "Configure everything under Site Settings → Security. Have nginx forward "
 "`Referer` and the real client IP unchanged (`set_real_ip_from` + "
-"`X-Forwarded-For`, with `sapic_proxyfix=1`) and do not clear `Referer`. With "
-"`link_mode=direct` (or when a storage direct link is referenced directly), "
-"sapic is no longer in the path and equivalent rules must be configured on "
-"the CDN/static server:"
+"`X-Forwarded-For`, with `sapic_proxyfix=1`) and do not clear `Referer`. "
+"With the default `direct`, with `link_mode=raw-jump`, or when a storage "
+"direct link is referenced directly, sapic is no longer in the path after "
+"the direct link or 302, so equivalent rules must be configured on the "
+"CDN/static server:"
 
 #: ../../deploy.md:207
 msgid ""
@@ -594,7 +600,6 @@ msgstr ""
 "mail uses 465 with an authorisation code (not the login password)."
 
 #: ../../deploy.md:322
-#, fuzzy
 msgid ""
 "统一登录（OIDC）：`/admin/hooks` 启用 `oidc`，填 `issuer` / `client_id` / "
 "`client_secret`； 在 OIDC 服务端登记回调地址 "

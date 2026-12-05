@@ -23,13 +23,12 @@ _REF_PREFIX = "#/components/schemas/"
 _CONVERTER_TYPES = {"int": "integer", "float": "number", "path": "string"}
 
 #: 不进文档的端点：文档只描述 JSON API。根路径是服务标识探针、油猴脚本返回
-#: ``text/javascript``、Swagger 页面本身是 HTML、``/i`` 是 302 跳转、``/raw`` 输出
-#: 图片字节——它们都没有 JSON 契约，Swagger UI 里既没有 schema 也试不了请求，列出来只是噪音。
+#: ``text/javascript``、Swagger 页面本身是 HTML、``/raw`` 输出图片字节——它们都没有
+#: JSON 契约，Swagger UI 里既没有 schema 也试不了请求，列出来只是噪音。
 HIDDEN_ENDPOINTS = {
     "index",
     "userscript.script",
     "docs.swagger_ui",
-    "public.legacy_image",
     "public.image",
 }
 

@@ -4,10 +4,13 @@
 import io
 
 from sapic.libs.access import _is_site_ip_allowed
+from sapic.libs.auth import hash_token
 from sapic.libs.cache import RAW_KEY, Cache, get_cache
 from sapic.libs.ratelimit import forget_rate_limit
 from sapic.libs.settings import set_setting
-from sapic.models import User
+from sapic.models import ApiToken, Image, User
+from sapic.models.album import VISIBILITY_PRIVATE
+from sapic.models.base import now
 
 
 def register_and_login(client, username="alice"):
@@ -50,12 +53,44 @@ def set_site(app, **values):
             set_setting(key, value)
 
 
-def test_link_mode_defaults_to_raw(app, client):
-    """默认对外只给 /raw：公开图也不再暴露存储直链。"""
+def issue_token(client, csrf, scopes=None):
+    payload = {"name": "raw-reader"}
+    if scopes is not None:
+        payload["scopes"] = scopes
+    response = client.post(
+        "/api/v2/auth/tokens",
+        json=payload,
+        headers={"X-CSRF-Token": csrf},
+    )
+    assert response.status_code == 201, response.get_json()
+    return response.get_json()["data"]["token"]
+
+
+def mark_private(app, sha):
+    with app.app_context():
+        image = Image.get(Image.sha == sha)
+        image.visibility = VISIBILITY_PRIVATE
+        image.save(only=[Image.visibility])
+
+
+def test_link_mode_defaults_to_direct(app, client):
+    """默认 direct：站点信息与后台设置都返回规范值。"""
     csrf = register_and_login(client)
+    promote_admin(app)
     upload(client, csrf)
+    site = client.get("/api/v2/site").get_json()["data"]
+    assert site["link_mode"] == "direct"
+    settings = client.get(
+        "/api/v2/settings", headers={"X-CSRF-Token": csrf}
+    ).get_json()["data"]["items"]
+    assert settings["link_mode"] == "direct"
+    #: 本地存储没有可用直链，公开图仍回落 /raw。
     listing = client.get("/api/v2/images").get_json()["data"]["items"][0]
     assert listing["src"] == "http://localhost/raw/%s" % listing["sha"]
+    #: 未知值也按默认处理，不让老库里的怪值把出口锁在代理上。
+    with app.app_context():
+        set_setting("link_mode", "obsolete")
+    assert client.get("/api/v2/site").get_json()["data"]["link_mode"] == "direct"
 
 
 def test_empty_ip_list_disables_the_rule(app, client):
@@ -154,6 +189,9 @@ def test_zero_disables_the_raw_limit(app, client):
 
 def test_resolved_target_is_cached_and_invalidated_on_delete(app, client):
     csrf = register_and_login(client)
+    #: 完全代理模式不缓存跳转决策，这里用 raw-jump 覆盖缓存路径。
+    with app.app_context():
+        set_setting("link_mode", "raw-jump")
     sha = upload(client, csrf)
     assert client.get("/raw/%s" % sha).status_code == 200
 
@@ -167,6 +205,14 @@ def test_resolved_target_is_cached_and_invalidated_on_delete(app, client):
 
     with app.app_context():
         assert get_cache().get(RAW_KEY % (sha, 0)) is None
+
+
+def test_legacy_i_alias_is_gone(app, client):
+    """``/i/<sha>`` 已移除，只有 ``/raw/<sha>`` 是有效入口。"""
+    csrf = register_and_login(client)
+    sha = upload(client, csrf)
+    assert client.get("/raw/%s" % sha).status_code == 200
+    assert client.get("/i/%s" % sha).status_code == 404
 
 
 def test_memory_cache_honours_ttl_and_prefix(monkeypatch):
@@ -224,6 +270,20 @@ def test_redis_backend_is_used_when_reachable(monkeypatch):
     assert cache.get("sapic:raw:a:0") is None
 
 
+def test_legacy_raw_setting_is_normalised_on_read(app, client):
+    """两态时代存下的 ``raw`` 读出来仍是规范值，后台下拉不会落空。"""
+    csrf = register_and_login(client)
+    promote_admin(app)
+    with app.app_context():
+        set_setting("link_mode", "raw")
+    headers = {"X-CSRF-Token": csrf}
+    response = client.get("/api/v2/settings", headers=headers)
+    assert response.status_code == 200, response.get_json()
+    assert response.get_json()["data"]["items"]["link_mode"] == "raw-proxy"
+    site = client.get("/api/v2/site").get_json()["data"]
+    assert site["link_mode"] == "raw-proxy"
+
+
 def test_raw_settings_are_validated_and_normalised(app, client):
     csrf = register_and_login(client)
     promote_admin(app)
@@ -231,6 +291,7 @@ def test_raw_settings_are_validated_and_normalised(app, client):
 
     for payload in (
         {"link_mode": "weird"},
+        {"link_mode": "raw"},
         {"ip_access_mode": "maybe"},
         {"ip_access_list": "not-an-ip"},
         {"raw_rate_limit": -1},
@@ -239,6 +300,12 @@ def test_raw_settings_are_validated_and_normalised(app, client):
         response = client.put("/api/v2/settings", json=payload, headers=headers)
         assert response.status_code == 400, payload
         assert response.get_json()["code"] == "PARAM_ERROR"
+
+    response = client.put(
+        "/api/v2/settings", json={"link_mode": "raw-jump"}, headers=headers
+    )
+    assert response.status_code == 200, response.get_json()
+    assert response.get_json()["data"]["items"]["link_mode"] == "raw-jump"
 
     response = client.put(
         "/api/v2/settings",
@@ -259,3 +326,112 @@ def test_raw_settings_are_validated_and_normalised(app, client):
     assert items["ip_access_list"] == "10.0.0.0/8,192.168.1.10/32"
     assert items["raw_rate_limit"] == 300
     assert items["hotlink_allow_empty"] is False
+
+
+def test_private_image_stays_private_in_both_raw_modes(app, client):
+    """raw-proxy / raw-jump 都先鉴权：私有图只对本人开放。"""
+    csrf = register_and_login(client)
+    private_sha = upload(client, csrf, "private.png")
+    mark_private(app, private_sha)
+    public_sha = upload(client, csrf, "public.png")
+    anon = app.test_client()
+
+    for mode in ("raw-proxy", "raw-jump"):
+        set_site(app, link_mode=mode)
+        denied = anon.get("/raw/%s" % private_sha)
+        assert denied.status_code == 403
+        assert "Location" not in denied.headers
+        assert client.get("/raw/%s" % private_sha).status_code == 200
+        assert anon.get("/raw/%s" % public_sha).status_code == 200
+
+
+def test_query_token_opens_the_owners_private_image(app, client):
+    """``?token=`` 让 CLI / ``<img>`` 也能取私有图，且响应不缓存。"""
+    csrf = register_and_login(client)
+    sha = upload(client, csrf)
+    mark_private(app, sha)
+    token = issue_token(client, csrf, ["read"])
+    anon = app.test_client()
+
+    assert anon.get("/raw/%s" % sha).status_code == 403
+    response = anon.get("/raw/%s?token=%s" % (sha, token))
+    assert response.status_code == 200, response.get_data(as_text=True)
+    assert response.data == b"raw-bytes"
+    assert "Location" not in response.headers
+    assert response.headers["Cache-Control"] == "no-store"
+    assert response.headers["Referrer-Policy"] == "no-referrer"
+
+    #: thumb 与 token 可以共存；Bearer 仍走原有 header 通道。
+    assert anon.get("/raw/%s?thumb=1&token=%s" % (sha, token)).status_code == 200
+    assert anon.get(
+        "/raw/%s" % sha, headers={"Authorization": "Bearer %s" % token}
+    ).status_code == 200
+
+
+def test_query_token_cannot_open_someone_elses_private_image(app, client):
+    """别人的 PAT 打不开私有图；令牌无效时回落匿名，公开图照常可见。"""
+    csrf = register_and_login(client, "alice")
+    private_sha = upload(client, csrf)
+    mark_private(app, private_sha)
+    public_sha = upload(client, csrf, "public.png")
+    issue_token(client, csrf, ["read"])
+
+    other = app.test_client()
+    bob_csrf = register_and_login(other, "bobby")
+    bob_token = issue_token(other, bob_csrf, ["read"])
+    anon = app.test_client()
+
+    assert anon.get("/raw/%s?token=%s" % (private_sha, bob_token)).status_code == 403
+    assert other.get("/raw/%s" % private_sha).status_code == 403
+    denied = anon.get("/raw/%s?token=bogus" % private_sha)
+    assert denied.status_code == 403
+    assert denied.headers["Cache-Control"] == "no-store"
+    assert anon.get("/raw/%s?token=%s" % (public_sha, bob_token)).status_code == 200
+
+
+def test_raw_token_requires_read_scope(app, client):
+    """URL 令牌与 Bearer 都按 read 收口；缺 scope 不能借 /raw 读私有图。"""
+    csrf = register_and_login(client)
+    private_sha = upload(client, csrf)
+    mark_private(app, private_sha)
+    public_sha = upload(client, csrf, "public.png")
+    upload_only = issue_token(client, csrf, ["upload"])
+    anon = app.test_client()
+
+    assert anon.get("/raw/%s?token=%s" % (private_sha, upload_only)).status_code == 403
+    assert anon.get(
+        "/raw/%s" % private_sha,
+        headers={"Authorization": "Bearer %s" % upload_only},
+    ).status_code == 403
+    #: 公开图不因为带了不够格的令牌就被锁死。
+    assert anon.get("/raw/%s?token=%s" % (public_sha, upload_only)).status_code == 200
+
+
+def test_raw_jump_never_redirects_private_images(app, client):
+    """raw-jump 下私有图即便带 PAT 也由 sapic 转发，不给存储直链。"""
+    csrf = register_and_login(client)
+    set_site(app, link_mode="raw-jump")
+    sha = upload(client, csrf)
+    mark_private(app, sha)
+    token = issue_token(client, csrf, ["read"])
+
+    response = app.test_client().get("/raw/%s?token=%s" % (sha, token))
+    assert response.status_code == 200
+    assert "Location" not in response.headers
+    assert response.data == b"raw-bytes"
+
+
+def test_revoked_token_cannot_open_private_image(app, client):
+    """令牌撤销后，带 URL 令牌的私有图立即重新变回 403。"""
+    csrf = register_and_login(client)
+    sha = upload(client, csrf)
+    mark_private(app, sha)
+    token = issue_token(client, csrf, ["read"])
+    anon = app.test_client()
+    assert anon.get("/raw/%s?token=%s" % (sha, token)).status_code == 200
+
+    with app.app_context():
+        ApiToken.update(revoked_at=now()).where(
+            ApiToken.token_hash == hash_token(token)
+        ).execute()
+    assert anon.get("/raw/%s?token=%s" % (sha, token)).status_code == 403

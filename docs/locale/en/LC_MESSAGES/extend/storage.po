@@ -3,7 +3,6 @@
 # This file is distributed under the same license as the sapic package.
 # FIRST AUTHOR <EMAIL@ADDRESS>, 2026.
 #
-#, fuzzy
 msgid ""
 msgstr ""
 "Project-Id-Version: sapic 2.0.0-pre\n"
@@ -247,36 +246,33 @@ msgstr ""
 "enabling the driver is the only required action."
 
 #: ../../extend/storage.md:56
-#, fuzzy
 msgid ""
-"后台「存储后端」页可以再建多个实例（不同桶/目录）、调整优先级、单独配置、启停。 `priority` "
-"数值**越小越优先**：写入走数值最小的那行，读取（以及 `link_mode=direct` 下的直链） 按升序回退。"
+"后台「存储后端」页可以再建多个实例（不同桶/目录）、单独配置、启停；图片只归属 "
+"`upload_backend_id` 指定的那一个后端，不再按 `priority` 自动择优或补副本。"
 msgstr ""
-"The admin storage-backends page lets you create more instances (different"
-" bucket or directory), adjust priority, configure each one and enable or "
-"disable them. A **smaller** `priority` number wins: writes go to the "
-"smallest number, reads and direct links fall back in ascending order."
+"The admin storage-backends page lets you create more instances (different "
+"bucket or directory), configure each one, and enable or disable them. An "
+"image belongs only to the one backend specified by `upload_backend_id` — "
+"there is no longer automatic priority-based selection or replica creation."
 
 #: ../../extend/storage.md:59
-msgid "上传时数值最小的后端同步写，成功后才返回；其余启用后端由后台线程池异步补副本 （`storage_replica` 关掉就只有单副本）。"
+msgid "上传只写这一个后端，成功后才返回；读取也只认 `images.backend_id` 指向的行。"
 msgstr ""
-"On upload the smallest-numbered backend is written synchronously and the "
-"request returns once it succeeded; the remaining enabled backends get "
-"replicas asynchronously from a background thread pool (with "
-"`storage_replica` off there is only one replica)."
+"Upload writes to this single backend and returns only when it succeeds; "
+"reads also go through the row referenced by `images.backend_id`."
 
 #: ../../extend/storage.md:61
 msgid ""
-"站点设置 `label_backend_map` 可以按用户标签覆盖这套优先级：命中的账号只写指定后端， "
-"不补其它副本；命中多个不同后端、或目标后端被禁用 / 删除 / 驱动未启用时直接拒绝上传， "
+"站点设置 `label_backend_map` 可以按用户标签覆盖默认后端：命中的账号只写指定后端； "
+"命中多个不同后端、或目标后端被禁用 / 删除 / 驱动未启用时直接拒绝上传， "
 "不回落默认后端。它只作用于新上传，读取仍按图片登记的副本回退。"
 msgstr ""
-"The site setting `label_backend_map` can override this priority by user "
-"tag: a matching account writes only to the assigned backend and gets no "
-"extra replicas. Uploads are rejected — never silently routed to the "
-"default — when several backends match or the assigned backend is disabled, "
-"deleted, or its driver is unavailable. It applies to new uploads only; "
-"reads still fall back across the replicas recorded on the image."
+"The site setting `label_backend_map` can override the default backend by "
+"user tag: a matching account writes only to the assigned backend. Uploads "
+"are rejected — never silently routed to the default — when several "
+"backends match or the assigned backend is disabled, deleted, or its "
+"driver is unavailable. It applies to new uploads only; reads still fall "
+"back across the replicas recorded on the image."
 
 #: ../../extend/storage.md:63
 msgid "删除图片、过期清理都会对每个副本调用 `upimg_delete`；后端仍持有副本时不允许删除该后端。"
@@ -386,10 +382,10 @@ msgstr ""
 "hotlink protection;"
 
 #: ../../extend/storage.md:85
-msgid "找到该副本，调驱动的 `upimg_url(save_result, backend, expires)`；"
+msgid "按 `images.backend_id` 找到唯一后端，调驱动的 `upimg_url(save_result, backend, expires)`；"
 msgstr ""
-"it finds the replica and calls the driver `upimg_url(save_result, "
-"backend, expires)`;"
+"it finds the single backend through `images.backend_id` and calls the "
+"driver `upimg_url(save_result, backend, expires)`;"
 
 #: ../../extend/storage.md:86
 msgid "驱动返回临时读地址（有效期由驱动决定，默认建议 300 秒）；"
@@ -404,8 +400,8 @@ msgstr ""
 "signed URL nor the credentials reach the browser;"
 
 #: ../../extend/storage.md:88
-msgid "某个副本失败就换下一个副本，而不是直接 404。"
-msgstr "if one replica fails it tries the next instead of returning 404."
+msgid "该对象取不到就 404，不再回退其它后端。"
+msgstr "if that object cannot be fetched it returns 404; there is no fallback to other backends."
 
 #: ../../extend/storage.md:90
 msgid "`upimg_url` 的返回值："
@@ -486,27 +482,42 @@ msgstr ""
 "sapic as well, so create a separate `public` backend for public images "
 "and give it a higher priority."
 
-#: ../../extend/storage.md:109
-#, fuzzy
+#: ../../extend/storage.md:110
 msgid "后台跨后端迁移"
-msgstr "## Cross-backend migration in the admin"
+msgstr "Cross-backend migration in the admin"
 
-#: ../../extend/storage.md:111
-#, fuzzy
+#: ../../extend/storage.md:112
 msgid ""
-"管理员在后台「存储」里可对单个后端执行迁移（`POST /api/v2/backends/<id>/migrate`）， 把该后端上 `ok` "
-"状态的副本写到目标后端。**默认只复制、不删源站**：源对象与源副本行都保留， "
-"方便先验证目标站；确认无误后回到对话框勾选「迁移完成后删除源站副本」再跑一次，才会清空源站。"
+"管理员在后台「存储」里可对单个后端提交迁移（`POST /api/v2/backends/<id>/migrate`）， "
+"把该后端上 `ok` 状态的副本写到目标后端。接口只入队并返回任务 id，实际读写由后台调度器 "
+"执行（默认 15s 检查一次队列），页面通过 `GET /api/v2/backends/migrations/<id>` 轮询进度。 "
+"**默认只复制、不删源站**：源对象与源副本行都保留，方便先验证目标站；确认无误后回到对话框 "
+"勾选「迁移完成后删除源站副本」再提交一次，才会清空源站。"
 msgstr ""
-"An administrator can migrate a single backend from the admin \"Storage\" "
-"page (`POST /api/v2/backends/<id>/migrate`), writing its `ok` replicas to"
-" a target backend. **By default this only copies and keeps the source**: "
-"source objects and replica rows stay in place so the target can be "
-"verified first. Return to the dialog, tick \"Delete source replicas after"
-" migration\" and run it again to erase the source."
+"An administrator can submit a migration for a single backend from the "
+"admin \"Storage\" page (`POST /api/v2/backends/<id>/migrate`), writing its "
+"`ok` replicas to a target backend. The endpoint only enqueues the job and "
+"returns a task ID; the actual read/write work is performed by the "
+"background scheduler (default: checks the queue every 15s), and the page "
+"polls progress through `GET /api/v2/backends/migrations/<id>`. "
+"**By default this only copies and keeps the source**: source objects and "
+"replica rows stay in place so the target can be verified first. Return to "
+"the dialog, tick \"Delete source replicas after migration\" and submit "
+"again to erase the source."
 
-#: ../../extend/storage.md:115
-#, fuzzy
+#: ../../extend/storage.md:117
+msgid ""
+"幂等：目标已有 `ok` 副本的图片自动跳过，重复提交同一组后端会复用未完成的任务； "
+"任务由调度器用条件更新原子领取，同一任务不会被两个进程跑两遍。失败的图留在源站，下次可重试。"
+msgstr ""
+"- Idempotent: images that already have an `ok` replica on the target are "
+"automatically skipped, and repeating the same source→target migration "
+"reuses the unfinished task. The scheduler picks up tasks atomically "
+"through a conditional update, so the same task is never processed by two "
+"workers simultaneously. Failed images stay on the source and can be "
+"retried later."
+
+#: ../../extend/storage.md:120
 msgid ""
 "复制模式：逐条读源字节写入目标，在目标新建副本行（`object_key` 采用目标驱动返回的 `path`），源副本行原样保留、仍为 "
 "`is_primary`；写失败只跳过该图，源不动。"
@@ -516,17 +527,17 @@ msgstr ""
 "`path`). The source row is kept unchanged and stays `is_primary`; a "
 "failed write only skips that image."
 
-#: ../../extend/storage.md:117
-#, fuzzy
-msgid "删除模式：已有其它健康副本的图直接删源对象与源副本行；唯一副本先写目标成功、 再删源对象，最后把副本行改挂到目标，全程不会让图片失去最后一个副本。"
+#: ../../extend/storage.md:122
+msgid "删除模式：已有其它健康副本的图直接删源对象与源副本行；唯一副本先写目标成功、 再删源对象，最后把副本行改挂到目标，全程不会让图片失去最后一个副本。删源失败时 保留源行并计入失败，下次任务会重试，不会留下无人认领的源对象。"
 msgstr ""
 "- Delete mode: images with another healthy replica have their source "
 "object and row dropped directly; sole replicas are written to the target "
 "first, then the source object is deleted and the row re-pointed at the "
-"target, so an image never loses its last copy."
+"target, so an image never loses its last copy. If the source deletion "
+"fails, the source row is preserved and counted as a failure; the next "
+"run will retry it, so orphaned source objects are never left behind."
 
-#: ../../extend/storage.md:119
-#, fuzzy
+#: ../../extend/storage.md:125
 msgid ""
 "文件名与目录沿用源 `object_key` 的 basename/dirname，但最终 key 由目标驱动的 `basedir` "
 "规则生成，不同驱动间可能有差异（如又拍 key 带前导 `/`、缤纷云不带）。"
@@ -536,8 +547,7 @@ msgstr ""
 "`basedir` rules and may differ between drivers (e.g. Upyun keys start "
 "with `/`, Bitiful's do not)."
 
-#: ../../extend/storage.md:121
-#, fuzzy
+#: ../../extend/storage.md:127
 msgid "图片对外链接 `/raw/<sha>` 不变。"
 msgstr "- Public image links `/raw/<sha>` are unchanged."
 

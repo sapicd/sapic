@@ -3,7 +3,6 @@
 # This file is distributed under the same license as the sapic package.
 # FIRST AUTHOR <EMAIL@ADDRESS>, 2026.
 #
-#, fuzzy
 msgid ""
 msgstr ""
 "Project-Id-Version: sapic 2.0.0-pre\n"
@@ -44,7 +43,6 @@ msgid "sapic"
 msgstr "sapic"
 
 #: ../../index.md:9
-#, fuzzy
 msgid ""
 "sapic 是一个自建图床：后端是 API-only 的 Flask 应用（`server/`，包名 `sapic`）， 前端是独立的 Vue 3"
 " + Vite 应用（`web/`），元数据存关系库（Peewee + PostgreSQL / MySQL / SQLite）， 不需要 "
@@ -54,7 +52,8 @@ msgstr ""
 "application (`server/`, package name `sapic`) and the front end is a "
 "separate Vue 3 + Vite application (`web/`). Metadata lives in a "
 "relational database (Peewee + PostgreSQL / MySQL / SQLite); Redis is not "
-"required."
+"required (when `sapic_redis_url` is configured it is only used for `/raw` "
+"parsing cache, shared across workers, and is optional)."
 
 #: ../../index.md:13
 msgid ""

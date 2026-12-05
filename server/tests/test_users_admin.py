@@ -3,7 +3,7 @@ import io
 
 import pytest
 
-from sapic.models import Album, Image, ImageBackend, User
+from sapic.models import Album, Image, User
 
 
 def register(client, username, password="secret123"):
@@ -205,7 +205,6 @@ def test_admin_deletes_user_with_owned_data(app, client, admin):
         #: 账号名与图片 sha 都要能被重新使用，所以是硬删除而不是软删除。
         assert Album.select().where(Album.owner == bobby).count() == 0
         assert Image.select().where(Image.owner == bobby).count() == 0
-        assert ImageBackend.select().count() == 0
 
 
 def test_admin_cannot_delete_itself_or_missing_user(app, client, admin):
@@ -294,7 +293,8 @@ def test_admin_bulk_labels(app, client, admin):
     )
     assert added.status_code == 200
     assert added.get_json()["data"]["updated"] == 3
-    assert added.get_json()["data"]["labels"] == ["vip"]
+    #: 候选始终带保留标签 default（管理员自己没有标签）。
+    assert added.get_json()["data"]["labels"] == ["default", "vip"]
     #: 重复添加同一标签不产生重复，也不白白改动记录。
     again = client.post(
         url, json={"ids": ids, "mode": "add", "labels": ["vip"]}, headers=headers
@@ -388,13 +388,30 @@ def test_admin_filters_users_by_label(app, client, admin):
 
     data = client.get("/api/v2/users", query_string={"label": "vip"}).get_json()["data"]
     assert [item["username"] for item in data["items"]] == ["bobby"]
-    assert data["labels"] == ["beta", "vip", "vip2"]
+    assert data["labels"] == ["beta", "default", "vip", "vip2"]
     #: 带引号的 LIKE 不能把 vip 误匹配成 vip2 或 beta。
     partial = client.get(
         "/api/v2/users", query_string={"label": "bet"}
     ).get_json()["data"]
     assert partial["items"] == []
+    #: 无标签（新注册）账号与显式 default 标签账号都能被 default 筛出。
+    client.post(
+        "/api/v2/users/labels",
+        json={"ids": [ids[1]], "mode": "add", "labels": ["default"]},
+        headers=headers,
+    )
+    grouped = client.get(
+        "/api/v2/users", query_string={"label": "default"}
+    ).get_json()["data"]
+    assert {item["username"] for item in grouped["items"]} == {"alice", "cathy"}
     assert (
         client.get("/api/v2/users", query_string={"label": "bad tag"}).status_code
         == 400
     )
+
+
+def test_new_account_has_no_stored_labels(app, client):
+    """新注册账号不落标签，由 default 保留标签代表。"""
+    register(client, "dave")
+    with app.app_context():
+        assert User.get(User.username == "dave").labels == []

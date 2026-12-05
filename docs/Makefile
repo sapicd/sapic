@@ -1,7 +1,7 @@
 # sapic 文档构建
 #
 #   make html        生成中文 HTML 到 _build/html
-#   make html-en     生成英文 HTML 到 _build/html/en（用 locale/en 的译文）
+#   make html-en     生成英文 HTML 到 _build/html_en（用 locale/en 的译文）
 #   make gettext     抽取待译条目到 _build/gettext/*.pot
 #   make update-po   抽取并同步 locale/en 下的 .po（新增/变动条目会标出来）
 #   make linkcheck   检查外链（可选）
@@ -20,7 +20,7 @@ BUILDDIR = _build
 
 help:
 	@echo "make html       构建中文 HTML 文档"
-	@echo "make html-en    构建英文 HTML（-D language=en）"
+	@echo "make html-en    构建英文 HTML 文档（-D language=en）"
 	@echo "make gettext    抽取待译条目到 $(BUILDDIR)/gettext"
 	@echo "make update-po  抽取并同步 locale/en 的 .po"
 	@echo "make linkcheck  检查文档里的外部链接"
@@ -31,8 +31,8 @@ html:
 	@echo "构建完成：$(BUILDDIR)/html/index.html"
 
 html-en:
-	$(SPHINXBUILD) -b html -D language=en -W --keep-going "$(SOURCEDIR)" "$(BUILDDIR)/html/en"
-	@echo "构建完成：$(BUILDDIR)/html/en/index.html"
+	$(SPHINXBUILD) -b html -D language=en -W --keep-going "$(SOURCEDIR)" "$(BUILDDIR)/html_en"
+	@echo "构建完成：$(BUILDDIR)/html_en/index.html"
 
 gettext:
 	$(SPHINXBUILD) -b gettext "$(SOURCEDIR)" "$(BUILDDIR)/gettext"

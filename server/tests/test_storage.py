@@ -1,6 +1,7 @@
 # -*- coding: utf-8 -*-
 import io
 
+from sapic.libs.settings import set_setting
 from sapic.models import StorageBackend
 
 
@@ -37,11 +38,12 @@ def make_backend(name, root, priority):
     )
 
 
-def test_upload_uses_highest_priority_backend(app, client, tmp_path):
+def test_upload_uses_the_configured_backend(app, client, tmp_path):
     csrf = register_and_login(client)
     with app.app_context():
-        make_backend("high", tmp_path / "high", 1)
+        high = make_backend("high", tmp_path / "high", 1)
         make_backend("low", tmp_path / "low", 50)
+        set_setting("upload_backend_id", high.id)
 
     response = upload(client, csrf)
     assert response.status_code == 201
@@ -50,28 +52,26 @@ def test_upload_uses_highest_priority_backend(app, client, tmp_path):
     assert not list((tmp_path / "low").rglob("photo-*.png"))
 
 
-def test_disabled_backend_is_skipped(app, client, tmp_path):
+def test_disabled_default_backend_fails_upload(app, client, tmp_path):
     csrf = register_and_login(client)
     with app.app_context():
         high = make_backend("high", tmp_path / "high", 1)
         make_backend("low", tmp_path / "low", 50)
+        set_setting("upload_backend_id", high.id)
 
     assert upload(client, csrf, "first.png").status_code == 201
+    assert list((tmp_path / "high").rglob("first-*.png"))
+
     with app.app_context():
         high.enabled = False
         high.save(only=[StorageBackend.enabled])
 
-    assert upload(client, csrf, "second.png").status_code == 201
-    assert list((tmp_path / "high").rglob("first-*.png"))
-    assert list((tmp_path / "low").rglob("second-*.png"))
-
-    with app.app_context():
-        assert StorageBackend.get(StorageBackend.name == "low").priority == 50
+    #: 目标后端不可用时不回落到其它后端，直接拒绝上传。
+    assert upload(client, csrf, "second.png").status_code == 503
+    assert not list((tmp_path / "low").rglob("second-*.png"))
 
 
 def test_hook_config_is_the_default_for_the_driver(app, client, tmp_path):
-    from sapic.libs.settings import set_setting
-
     csrf = register_and_login(client)
     with app.app_context():
         set_setting("hooks_config", {"up2local": {"root": str(tmp_path / "hooked")}})
@@ -81,12 +81,11 @@ def test_hook_config_is_the_default_for_the_driver(app, client, tmp_path):
 
 
 def test_backend_config_wins_over_the_hook_default(app, client, tmp_path):
-    from sapic.libs.settings import set_setting
-
     csrf = register_and_login(client)
     with app.app_context():
         set_setting("hooks_config", {"up2local": {"root": str(tmp_path / "hooked")}})
-        make_backend("explicit", tmp_path / "explicit", 1)
+        explicit = make_backend("explicit", tmp_path / "explicit", 1)
+        set_setting("upload_backend_id", explicit.id)
 
     assert upload(client, csrf).status_code == 201
     assert list((tmp_path / "explicit").rglob("photo-*.png"))

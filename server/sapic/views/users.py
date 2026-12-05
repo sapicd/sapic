@@ -31,6 +31,7 @@ from ..models.user import (
     STATUS_PENDING,
     STATUS_REJECTED,
 )
+from ..utils.common import DEFAULT_LABEL, effective_labels
 from ..utils.web import ok, page_params, paginate, paginate_page
 
 bp = Blueprint("users", __name__)
@@ -67,14 +68,14 @@ def _label_index() -> tuple[list[str], dict[str, list[int]]]:
 
     Reading the JSON column in Python keeps filtering exact on SQLite, MySQL
     and PostgreSQL alike (no JSON operators or LIKE escapes to disagree), and
-    one scan serves both the dropdown and the filter.
+    one scan serves both the dropdown and the filter. ``default`` is always
+    offered: untagged accounts (new registrations) and accounts explicitly
+    tagged ``default`` are one group.
     """
-    catalog: set[str] = set()
+    catalog: set[str] = {DEFAULT_LABEL}
     by_label: dict[str, list[int]] = {}
     for row in User.select(User.id, User.labels):
-        for label in row.labels or []:
-            if not isinstance(label, str):
-                continue
+        for label in effective_labels(row.labels):
             catalog.add(label)
             by_label.setdefault(label, []).append(row.id)
     return sorted(catalog), by_label

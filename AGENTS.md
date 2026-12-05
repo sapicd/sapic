@@ -261,10 +261,10 @@ JSON 可导入 Apifox / Postman。文档**从 `app.url_map` 生成**，元数据
 - **整块不出文档**：`HIDDEN_BLUEPRINTS` 里的蓝图（管理员接口 `settings` / `users` /
   `backends` 与钩子 `hooks`）这一版连路由都不列，等它们稳定后再从集合里移除并补 `OPERATIONS`。
 - **文档只描述 JSON API**：没有 JSON 契约的端点一律放 `HIDDEN_ENDPOINTS`——根路径 `index`、
-  油猴脚本 `userscript.script`（JS）、Swagger 页面自身 `docs.swagger_ui`（HTML）、`/i/<sha>`
-  的 302 跳转 `public.legacy_image` 与 `/raw/<sha>` 的图片字节流 `public.image`。它们在 Swagger
-  UI 里既无 schema 也试不了请求，只会在页面上刷出一大段乱码，所以不要为了「文档完整」把它们加回来；
-  `/raw/<sha>` 的行为写在 `docs/api.md`。
+  油猴脚本 `userscript.script`（JS）、Swagger 页面自身 `docs.swagger_ui`（HTML）与 `/raw/<sha>`
+  的图片字节流 `public.image`。它们在 Swagger UI 里既无 schema 也试不了请求，只会在页面上刷出
+  一大段乱码，所以不要为了「文档完整」把它们加回来；`/raw/<sha>` 的行为写在 `docs/api.md`。
+  `/i/<sha>` 历史别名已删除，不要再补回来。
 - UI 页面不在 Flask 里鉴权（本身不含数据），Swagger UI 资源走锁定版本的 CDN
   （`views/docs.py` 的 `SWAGGER_UI_BASE`），**不把约 1.5MB 静态资源打进仓库**，也**不引入
   flasgger/apispec 之类的依赖**。内网加载不到 CDN 时页面自动降级为「去拿 JSON」的提示，
@@ -306,13 +306,20 @@ ShareX 等的逐项配置见 `docs/usage.md`。**不要再为老客户端补第�
   `/raw/` 有**独立**的一档 `raw_rate_limit`（默认 100，`0` 关闭），同一个 `RateLimiter` 换
   `setting=` 实现，互不占用额度。改限额由 `views/settings.py` 调 `forget_rate_limit(reset=True)`
   让当前 worker 立即生效（两个 limiter 一起清）
-- 对外链接与访问控制：`link_mode`（默认 `raw`，**所有**图片都给 `/raw/<sha>`；`direct` 才给
-  存储直链）、`ip_access_mode` + `ip_access_list`（`libs/access.py`，`allow` / `deny`，覆盖
+- 图片访问与访问控制：`link_mode` 三态——`direct`（默认，直链，公开图直接给存储直链，
+  私有图仍走 `/raw`）、`raw-proxy`（RAW代理，**所有**图片都给 `/raw/<sha>` 且由 sapic
+  转发字节）、`raw-jump`（RAW跳转，对外仍是 `/raw/<sha>`，公开图 302 到存储直链、
+  私有图代理）。取值常量集中在 `libs/settings.py` 的 `LINK_MODES`，读写统一走 `link_mode()`；
+  `raw-proxy` 不缓存跳转决策，切模式立即生效（两态时代库里的 `raw` 会被归一到
+  `raw-proxy`，其它未知值回落 `direct`）。`/raw` 先过 `can_view` 再做 302/代理，三种模式下
+  私有图都只对所有者/管理员（或被共享者）开放；URL 令牌白名单是 `libs/auth.py` 的
+  `QUERY_TOKEN_SCOPES`（`public.image` 只收 `read`），带 `?token=` 的响应 `no-store`。
+  `ip_access_mode` + `ip_access_list`（`libs/access.py`，`allow` / `deny`，覆盖
   所有页面、API 与 `/raw`，支持 IPv4/IPv6/CIDR，**列表为空时规则不生效**，环回地址
   `127.0.0.0/8` 与 `::1` 始终放行）、`ua_control_enabled` / `ua_allow_empty` /
   `ua_block_keywords`（默认开启 User-Agent 过滤）、`hotlink_allow_empty`（站点级开关；用户只维护
   `hotlink_allow_hosts` 白名单）。`/raw` 的 302 分支必须 `Cache-Control: no-store`，否则防盗链与
-  副本变更会被缓存冻结。解析结果缓存 30 秒（`libs/cache.py`，配 `sapic_redis_url` 时跨 worker
+  后端变更会被缓存冻结。解析结果缓存 30 秒（`libs/cache.py`，配 `sapic_redis_url` 时跨 worker
   共享，未配置/连不上自动降级进程内；删图、改可见性、增删改后端时主动失效）。IP 规则看
   `request.remote_addr`，反代部署要开 `sapic_proxyfix`
 - 后台通过 `GET/PUT /api/v2/settings` 管理（仅管理员），可写键白名单与类型校验在 `views/settings.py`
@@ -329,9 +336,14 @@ ShareX 等的逐项配置见 `docs/usage.md`。**不要再为老客户端补第�
   必须大于站点里最大的单文件上限（multipart 有开销），三者取最小值才是实际上限
 - 对外请求代理是 `upload_fetch_proxy`（单个 `http(s)://[user:pass@]host:port`，空 = 只用直连），
   只在 `libs/images.open_remote` / `download_image` 生效：用户 URL **先直连、抓不到才用代理兜底**
-  （DNS 解析失败也算「抓不到」，见 `_checked_addresses` 的 `None`）。**只有管理员能用代理**
-  （`views/uploads.py` 传 `allow_proxy=user.is_admin`，`_with_proxy_fallback` 默认 `False`）：
-  走代理时地址由代理解析与连接，本站的地址校验看不到，不能对普通用户与匿名上传开放。
+  （DNS 解析失败也算「抓不到」，见 `_checked_addresses` 的 `None`）。**默认只有管理员能用代理**，
+  `upload_fetch_proxy_labels` 列出额外获准的用户标签（留空即仅管理员，匿名上传恒直连）；
+  `DEFAULT_LABEL`（`utils/common.py`，值 `default`）是保留标签：新注册账号 `labels=[]`，
+  无标签与显式 `default` 标签账号在展示、筛选、标签分流与授权里同属一组，统一经
+  `effective_labels()` 归一化（`views/users._label_index` 始终给出 `default` 候选）；
+  判定在 `libs/images.fetch_proxy_allowed()`，`views/uploads.py` 传
+  `allow_proxy=fetch_proxy_allowed(user)`（`_with_proxy_fallback` 默认 `False`）：
+  走代理时地址由代理解析与连接，本站的地址校验看不到，只授权可信账号。
   `allow_private=True`（存储后端读取 URL）永远直连。格式校验统一走 `utils/common.parse_proxy_url`
   （写入时 400，运行期记日志并按直连处理）。
 - 用户 URL 抓取的三条硬规则（`_open_once`，`tests/test_images.py` 有对应用例）：
@@ -450,21 +462,24 @@ ShareX 等的逐项配置见 `docs/usage.md`。**不要再为老客户端补第�
 - 分享模板（`tpl`）：`libs.images.share_templates` 生成 `URL` / `HTML` / `Markdown` / `rST` 四项，
   键名与 v1 的 `gen_url_tpl` 保持一致（视频的 Markdown/rST 用 `<figure><iframe>`），
   由 `serialize_image` 随图片一起返回；详情页「复制与分享」直接消费，不要再在前端手拼模板。
-- 图片地址（`src`）由站点设置 `link_mode` 决定（`libs.images.raw_link_mode`）。默认 `raw`：
-  **所有**图片都返回 `/raw/<sha>`——公开图由 `/raw` 302 到存储直链，私有图鉴权后转发，
-  私有远程副本流式转发、不做 302（不暴露源站）。`direct`：公开图直接返回优先级最高副本的直链
-  （`upimg_save` 的 `src`，缺失时用 `domain + object_key` 兜底），私有图仍走 `/raw`。
-  没有直链的后端（未配 `domain` 的本地存储）在任何模式下都回落 `/raw/<sha>`。
-- 缩略图（`thumb`）：只有列表与广场（共用 `libs.images.album_serializer`）会输出。`raw` 模式是
-  `/raw/<sha>?thumb=1`，由 `/raw` 把 `config.thumb_suffix`（七牛 `?imageView2/2/w/400`、
-  又拍 `!/fw/400`，裸查询串自动补 `?`，`libs/storage.thumb_suffix`）追加到 302 目标上；
+- 图片地址（`src`）由站点设置 `link_mode` 决定（`libs.images.raw_link_mode`）。默认 `direct`：
+  公开图直接返回该对象的直链（`upimg_save` 的 `src`，缺失时用 `domain + object_key` 兜底），
+  私有图仍走 `/raw`。`raw-proxy`（完全代理）与 `raw-jump`（公开图跳转）都让**所有**图片返回
+  `/raw/<sha>`：前者由 sapic 转发全部字节，后者把公开图 302 到存储直链、私有图鉴权后转发。
+  私有远程对象流式转发、不做 302（不暴露源站）；没有直链的后端（未配 `domain` 的本地存储）
+  在任何模式下都回落 `/raw/<sha>`。
+- 缩略图（`thumb`）：只有列表与广场（共用 `libs.images.album_serializer`）会输出。
+  `raw-proxy` / `raw-jump` 模式是 `/raw/<sha>?thumb=1`，由 `/raw` 把 `config.thumb_suffix`
+  （七牛 `?imageView2/2/w/400`、又拍 `!/fw/400`，裸查询串自动补 `?`，
+  `libs/storage.thumb_suffix`）追加到源地址上再代理或 302；
   `direct` 模式是 `src` + 后缀。仅当主副本是公开直链且不是视频时才有值——`src` 与 `tpl` 永远是
   原图，**不要把后缀拼进 `src`**，否则分享出去的地址会被永久缩小。配置项在驱动
   `config_schema` 里声明（`up2qiniu` / `up2upyun` 已有），本地存储、GitHub/Gitee 没有图片处理能力，
   不要给它们加这个字段。
-- 外链登记（`images.source_url`，`POST /images/import`）不下载文件、不写副本：`raw` 模式下
-  `src` 仍是 `/raw/<sha>`（`/raw` 再 302 到源站，规则才管得到它），`direct` 模式下公开图的
-  `src` 直接是源站地址；私有图一律经 `/raw/<sha>` 转发。删除只删元数据。批量操作走 `POST /images/batch/delete` 与
+- 外链登记（`images.source_url`，`POST /images/import`）不下载文件、不写副本：`raw-proxy`
+  与 `raw-jump` 下 `src` 都是 `/raw/<sha>`（前者由 sapic 转发源站，后者 302 到源站），
+  `direct` 模式下公开图的 `src` 直接是源站地址；私有图一律经 `/raw/<sha>` 转发。删除只删元数据。
+  批量操作走 `POST /images/batch/delete` 与
   `PATCH /images/batch`（≤100 张，只允许自己的图片，移动目标需 `can_write`）。
   链接校验在写入时做（`libs.images.validate_external_url`，逐条失败进 `failed`）：**只收 https 的公网域名**，
   地址字面量、带凭据的链接、解析到内网/保留地址的域名一律拒绝；解析不到（含离线）放行，因为

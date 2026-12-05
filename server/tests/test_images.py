@@ -13,7 +13,7 @@ import pytest
 from sapic.basis.errors import ApiError, ErrorCode
 from sapic.libs import images
 from sapic.libs.settings import set_setting
-from sapic.models import Image, ImageBackend, User
+from sapic.models import Image, User
 
 
 def register_and_login(client):
@@ -56,9 +56,8 @@ def test_upload_and_read(app, client, tmp_path):
     with app.app_context():
         row = Image.get(Image.sha == image["sha"])
         assert row.size == len(b"fake-image-bytes")
-        replica = ImageBackend.get(ImageBackend.image == row)
-        assert replica.state == "ok"
-        assert replica.is_primary is True
+        assert row.store_state == "ok"
+        assert row.backend_id is not None
 
     response = client.get(image["src"])
     assert response.status_code == 200
@@ -345,9 +344,6 @@ def test_delete_image(app, client):
 
     with app.app_context():
         assert Image.get(Image.sha == sha).status == "deleted"
-        assert ImageBackend.select().where(
-            ImageBackend.image == Image.get(Image.sha == sha)
-        ).count() == 0
 
 
 def test_upload_rejects_unknown_suffix(client):
@@ -379,8 +375,7 @@ def test_upload_filename_mode(app, client, mode, pattern):
 
     with app.app_context():
         row = Image.get(Image.sha == image["sha"])
-        replica = ImageBackend.get(ImageBackend.image == row)
-        name = replica.object_key.rsplit("/", 1)[-1]
+        name = row.object_key.rsplit("/", 1)[-1]
     assert re.match(pattern, name), name
     assert client.get(image["src"]).data == b"naming-bytes"
 
@@ -395,8 +390,7 @@ def test_hash_mode_uses_the_stored_bytes(app, client, monkeypatch):
     image = upload(client, csrf, content=b"original").get_json()["data"]["image"]
     with app.app_context():
         row = Image.get(Image.sha == image["sha"])
-        replica = ImageBackend.get(ImageBackend.image == row)
-        name = replica.object_key.rsplit("/", 1)[-1]
+        name = row.object_key.rsplit("/", 1)[-1]
     assert name == sha256(b"processed").hexdigest()[:32] + ".png"
     assert client.get(image["src"]).data == b"processed"
 
@@ -414,8 +408,8 @@ def test_hash_mode_shared_object_survives_one_delete(app, client):
 
     with app.app_context():
         keys = {
-            row.image.sha: row.object_key.rsplit("/", 1)[-1]
-            for row in ImageBackend.select()
+            row.sha: row.object_key.rsplit("/", 1)[-1]
+            for row in Image.select()
         }
         assert Image.select().count() == 3
     assert keys[first["sha"]] == keys[second["sha"]]
@@ -441,7 +435,7 @@ def test_same_name_uploads_do_not_overwrite(app, client):
     assert client.get("/raw/%s" % second["sha"]).data == b"second"
 
     with app.app_context():
-        keys = [row.object_key for row in ImageBackend.select()]
+        keys = [row.object_key for row in Image.select()]
         assert len(keys) == 2
         assert len(set(keys)) == 2
         #: 展示用的文件名保持原样，只有存储 key 带唯一后缀。
@@ -458,10 +452,8 @@ def test_upload_generates_a_name_when_it_cannot_be_read(app, client):
     assert re.match(r"^\d{14}[0-9a-f]{6}\.png$", image["filename"])
 
     with app.app_context():
-        replica = ImageBackend.get(
-            ImageBackend.image == Image.get(Image.sha == image["sha"])
-        )
-        key = replica.object_key.rsplit("/", 1)[-1]
+        row = Image.get(Image.sha == image["sha"])
+        key = row.object_key.rsplit("/", 1)[-1]
         assert key.startswith(image["filename"].rsplit(".", 1)[0])
 
 
@@ -793,6 +785,61 @@ def test_upload_url_lets_only_admins_use_the_proxy(app, client, monkeypatch):
     )
     with app.app_context():
         User.update(is_admin=True).where(User.username == "alice").execute()
+    client.post(
+        "/api/v2/upload", data=payload, content_type="multipart/form-data", headers=headers
+    )
+
+    assert seen == [False, True]
+
+
+def test_fetch_proxy_allowed_only_for_admins_and_granted_tags(app):
+    """代理权限：管理员恒开，匿名恒关，普通账号按有效标签判定。"""
+    user = User(is_admin=False, labels=["vip"])
+    untagged = User(is_admin=False, labels=[])
+    tagged_default = User(is_admin=False, labels=["default"])
+    admin = User(is_admin=True, labels=[])
+
+    with app.app_context():
+        assert images.fetch_proxy_allowed(None) is False
+        assert images.fetch_proxy_allowed(admin) is True
+        assert images.fetch_proxy_allowed(user) is False
+
+        set_setting("upload_fetch_proxy_labels", ["vip"])
+        assert images.fetch_proxy_allowed(user) is True
+        assert images.fetch_proxy_allowed(admin) is True
+        assert images.fetch_proxy_allowed(untagged) is False
+
+        set_setting("upload_fetch_proxy_labels", ["other"])
+        assert images.fetch_proxy_allowed(user) is False
+
+        #: 无标签（新注册）账号与显式 default 标签账号同属一组。
+        set_setting("upload_fetch_proxy_labels", ["default"])
+        assert images.fetch_proxy_allowed(untagged) is True
+        assert images.fetch_proxy_allowed(tagged_default) is True
+        assert images.fetch_proxy_allowed(user) is False
+
+
+def test_upload_url_proxy_follows_tag_grants(app, client, monkeypatch):
+    """后台授权某个用户标签后，带该标签的登录上传才允许代理兜底。"""
+    seen = []
+
+    def fake_download(url, max_bytes, timeout=0, allow_proxy=False):
+        seen.append(allow_proxy)
+        raise ApiError("remote fetch failed: network error", ErrorCode.PARAM_ERROR)
+
+    monkeypatch.setattr("sapic.views.uploads.download_image", fake_download)
+    csrf = register_and_login(client)
+    payload = {"url": "https://pbs.example.com/a.png"}
+    headers = {"X-CSRF-Token": csrf}
+
+    with app.app_context():
+        set_setting("upload_fetch_proxy_labels", ["vip"])
+
+    client.post(
+        "/api/v2/upload", data=payload, content_type="multipart/form-data", headers=headers
+    )
+    with app.app_context():
+        User.update(labels=["vip"]).where(User.username == "alice").execute()
     client.post(
         "/api/v2/upload", data=payload, content_type="multipart/form-data", headers=headers
     )

@@ -21,7 +21,7 @@ from ..libs.images import (
     uploads_enabled,
     visible_query,
 )
-from ..libs.storage import replica_link
+from ..libs.storage import backend_row, replica_link
 from ..libs.users import UPLOAD_BLOCKED_STATUSES
 from ..models import Album, Image
 from ..models.base import now
@@ -274,27 +274,25 @@ def read_image(sha: str):
         image.owner_id == user.id or user.is_admin
     )
     data["can_edit"] = can_edit
-    replicas = []
-    for replica in image.replicas:
-        item = {
-            "backend": replica.backend.name,
-            "state": replica.state,
-            "is_primary": replica.is_primary,
-            "size": replica.size,
-            "etag": replica.etag,
+    #: 单副本：详情页只描述图片所在的唯一后端；外链登记的图片没有对象。
+    backend = backend_row(image)
+    storage = None
+    if backend is not None:
+        storage = {
+            "backend": backend.name,
+            "state": image.store_state,
+            "size": image.size,
+            "etag": image.etag,
         }
         if can_edit:
             #: 对象路径与失败原因只给作者/管理员：核对「云端到底有没有落盘」
             #: 需要知道 key，而对访客暴露内部路径没有意义。
-            item["key"] = replica.object_key
-            item["url"] = replica.url
-            #: 这条副本能直接匿名打开的地址，前端据此给「复制单副本链接」按钮。
-            #: 私有桶虽然有 driver 返回的 url，但匿名访问是 403，统一走 ``/raw/<sha>``，
-            #: 所以这里留空而不是把不可用的地址交给用户。
-            item["link"] = replica_link(replica)
-            item["error"] = replica.last_error
-        replicas.append(item)
-    data["replicas"] = replicas
+            storage["key"] = image.object_key
+            storage["url"] = image.object_url
+            #: 私有桶的直链匿名访问是 403，``replica_link`` 会留空，前端继续走 /raw。
+            storage["link"] = replica_link(image)
+            storage["error"] = image.store_error
+    data["storage"] = storage
     return ok({"image": data})
 
 

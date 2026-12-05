@@ -10,7 +10,7 @@ import pytest
 
 from sapic.libs import images
 from sapic.libs.settings import set_setting
-from sapic.models import Image, ImageBackend
+from sapic.models import Image
 from sapic.views import public
 
 LINK = "https://cdn.example.com/pics/photo.png"
@@ -70,6 +70,8 @@ def import_links(client, csrf, items, album_id=None):
 
 def test_import_link_skips_the_download(app, client):
     csrf = register_and_login(client)
+    with app.app_context():
+        set_setting("link_mode", "raw-jump")
 
     response = import_links(client, csrf, [LINK])
 
@@ -79,11 +81,11 @@ def test_import_link_skips_the_download(app, client):
     image = body["imported"][0]
     assert image["external"] is True
     assert image["filename"] == "photo.png"
-    #: 默认相册是公开的，但默认 link_mode=raw：地址统一走本站出口，
-    #: 由 /raw 再 302 到源站（这样防盗链与访问规则才能覆盖外链图）。
+    #: 默认相册是公开的；raw-jump 模式下 /raw 把公开外链 302 到源站，
+    #: 防盗链与访问规则仍能覆盖这次请求。
     assert image["src"] == "http://localhost/raw/%s" % image["sha"]
     with app.app_context():
-        assert ImageBackend.select().count() == 0
+        assert Image.get(Image.sha == image["sha"]).backend_id is None
 
     redirect_to = client.get("/raw/%s" % image["sha"])
     assert redirect_to.status_code == 302
@@ -209,7 +211,7 @@ def test_import_into_private_album_stays_behind_raw(client):
     assert image["src"].endswith("/raw/%s" % image["sha"])
 
 
-def test_batch_delete_removes_images_and_replicas(app, client):
+def test_batch_delete_removes_images(app, client):
     csrf = register_and_login(client)
     first = upload(client, csrf, "a.png")
     second = upload(client, csrf, "b.png")
@@ -223,7 +225,6 @@ def test_batch_delete_removes_images_and_replicas(app, client):
     assert response.status_code == 200
     assert response.get_json()["data"] == {"deleted": 2}
     with app.app_context():
-        assert ImageBackend.select().count() == 0
         assert Image.select().where(Image.status == "enabled").count() == 0
 
 

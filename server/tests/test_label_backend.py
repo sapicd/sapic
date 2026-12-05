@@ -6,8 +6,8 @@ import io
 import pytest
 
 from sapic.libs.settings import set_setting
-from sapic.libs.storage import flush_replicas, list_backends
-from sapic.models import Image, ImageBackend, StorageBackend, User
+from sapic.libs.storage import resolve_upload_backend
+from sapic.models import Image, StorageBackend, User
 
 
 def register_and_login(client, username="alice"):
@@ -73,28 +73,39 @@ def upload(client, csrf):
     )
 
 
-def replicas(app):
+def stored(app):
+    """``(backend name, write state)`` of every image, in insertion order."""
     with app.app_context():
+        backends = {row.id: row.name for row in StorageBackend.select()}
         return [
-            (row.backend.name, row.is_primary, row.state)
-            for row in ImageBackend.select().order_by(ImageBackend.id)
+            (backends.get(row.backend_id), row.store_state)
+            for row in Image.select().order_by(Image.id)
         ]
 
 
-def test_label_routes_upload_and_skips_replicas(app, client, admin, tmp_path):
-    with app.app_context():
-        set_setting("storage_replica", True)
+def test_label_routes_upload_to_the_assigned_backend(app, client, admin, tmp_path):
     target = add_backend(app, client, admin, "target", tmp_path / "target")
     set_routing(app, {"vip": target})
     tag_user(app, "alice", ["vip"])
 
     response = upload(client, admin)
     assert response.status_code == 201, response.get_json()
-    flush_replicas()
-    #: 目标后端优先级低于默认后端，只有分流生效才会写它；即使开了多副本，
-    #: 单元素候选列表也不会把对象补回默认后端。
-    assert replicas(app) == [("target", True, "ok")]
+    #: 目标后端优先级低于默认后端，只有分流生效才会写它；不会再补写默认后端。
+    assert stored(app) == [("target", "ok")]
     assert any((tmp_path / "target").rglob("photo-*.png"))
+
+
+@pytest.mark.parametrize("labels", [[], ["default"]])
+def test_default_label_routes_untagged_and_explicit_accounts(
+    app, client, admin, tmp_path, labels
+):
+    target = add_backend(app, client, admin, "target", tmp_path / "target")
+    set_routing(app, {"default": target})
+    tag_user(app, "alice", labels)
+
+    response = upload(client, admin)
+    assert response.status_code == 201, response.get_json()
+    assert stored(app) == [("target", "ok")]
 
 
 def test_conflicting_labels_reject_upload(app, client, admin, tmp_path):
@@ -108,7 +119,6 @@ def test_conflicting_labels_reject_upload(app, client, admin, tmp_path):
     assert response.get_json()["code"] == "FORBIDDEN"
     with app.app_context():
         assert Image.select().count() == 0
-        assert ImageBackend.select().count() == 0
 
 
 def test_two_labels_pointing_at_one_backend_are_unambiguous(
@@ -120,7 +130,7 @@ def test_two_labels_pointing_at_one_backend_are_unambiguous(
 
     response = upload(client, admin)
     assert response.status_code == 201, response.get_json()
-    assert replicas(app) == [("target", True, "ok")]
+    assert stored(app) == [("target", "ok")]
 
 
 def test_unavailable_target_rejects_without_fallback(app, client, admin, tmp_path):
@@ -143,26 +153,39 @@ def test_unavailable_target_rejects_without_fallback(app, client, admin, tmp_pat
     assert response.status_code == 503, response.get_json()
     with app.app_context():
         assert Image.select().count() == 0
-        assert ImageBackend.select().count() == 0
 
 
 def test_unmapped_and_anonymous_uploads_keep_default(app, client, admin, tmp_path):
-    with app.app_context():
-        set_setting("storage_replica", True)
     target = add_backend(app, client, admin, "target", tmp_path / "target")
     set_routing(app, {"vip": target})
 
     response = upload(client, admin)
     assert response.status_code == 201, response.get_json()
-    flush_replicas()
-    assert replicas(app) == [
-        ("up2local", True, "ok"),
-        ("target", False, "ok"),
-    ]
+    assert stored(app) == [("up2local", "ok")]
 
-    #: 匿名上传没有用户上下文，映射对它无效。
+    #: 匿名上传没有用户上下文，映射对它无效，仍写管理员指定的默认后端。
     with app.app_context():
-        assert list_backends(None)[0]["name"] == "up2local"
+        assert resolve_upload_backend(None)["name"] == "up2local"
+
+
+def test_upload_backend_id_is_validated_and_editable(app, client, admin, tmp_path):
+    headers = {"X-CSRF-Token": admin}
+    payload = client.get("/api/v2/settings").get_json()["data"]
+    assert payload["items"]["upload_backend_id"] is not None
+    assert "upload_backend_id" in payload["editable"]
+
+    target = add_backend(app, client, admin, "target", tmp_path / "target")
+    for value in [True, "3", -1, 0, 99999]:
+        response = client.put(
+            "/api/v2/settings", json={"upload_backend_id": value}, headers=headers
+        )
+        assert response.status_code == 400, (value, response.get_json())
+
+    updated = client.put(
+        "/api/v2/settings", json={"upload_backend_id": target}, headers=headers
+    )
+    assert updated.status_code == 200, updated.get_json()
+    assert updated.get_json()["data"]["items"]["upload_backend_id"] == target
 
 
 def test_label_backend_map_is_validated_and_editable(app, client, admin, tmp_path):
@@ -187,7 +210,7 @@ def test_label_backend_map_is_validated_and_editable(app, client, admin, tmp_pat
         )
         assert response.status_code == 400, (value, response.get_json())
 
-    #: 用户自定义后端不能作为分流目标。
+    #: 非系统后端不能作为分流目标。
     with app.app_context():
         row = StorageBackend.get_by_id(target)
         row.scope = "user"

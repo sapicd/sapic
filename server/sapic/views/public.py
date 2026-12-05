@@ -1,16 +1,25 @@
 # -*- coding: utf-8 -*-
 """Public image delivery: ``/raw/<sha>``.
 
-With ``link_mode=raw`` (the default) this endpoint is the single published
-address of every image, so the site-wide access rules — rate limit, IP control
-and hotlink protection — cover all of them. Public replicas on a world-readable
-backend are redirected (``302``, never cached, because the target may change);
-local replicas are streamed with range support; ``private`` backends get a
-server-signed temporary address (``upimg_url``) that sapic relays, so the origin
-URL never reaches the browser.
+``link_mode`` decides how bytes leave sapic:
 
-``link_mode=direct`` restores the older behaviour for public images (the bucket
-link is published directly); this endpoint stays the fallback for the rest.
+* ``direct`` (default): public images publish the storage link itself; ``/raw``
+  remains the authed entry for private images and for anyone still hitting it.
+* ``raw-proxy``: every published address is ``/raw/<sha>`` and sapic proxies
+  **all** bytes, public images included. No storage address reaches the
+  browser, so hotlink / IP / rate rules cover every read.
+* ``raw-jump``: published addresses stay on ``/raw/<sha>``, but public images
+  get a 302 to their storage link while private ones are relayed.
+
+Local objects are streamed from disk, public buckets are redirected or
+relayed, and ``private`` backends get a server-signed temporary address
+(``upimg_url``) that sapic relays so the origin URL never reaches the browser.
+
+Every read is authenticated first: ``can_view`` lets anonymous and unrelated
+visitors see public images only, while private ones require the owner or an
+admin. Clients that cannot send an ``Authorization`` header (``<img>`` tags,
+Markdown) may attach a PAT as ``?token=<pat>``; it needs the ``read`` scope.
+Responses to token-in-URL requests are ``no-store`` and ``no-referrer``.
 """
 
 from __future__ import annotations
@@ -31,7 +40,7 @@ from flask import (
 
 from ..basis.common import as_bool
 from ..basis.errors import ApiError, ErrorCode
-from ..libs.auth import current_user
+from ..libs.auth import SCOPE_READ, current_user, require_scope
 from ..libs.cache import RAW_KEY, get_cache
 from ..libs.hotlink import HOTLINK_BLOCK, HOTLINK_PASS, hotlink_verdict
 from ..libs.images import (
@@ -40,11 +49,12 @@ from ..libs.images import (
     effective_visibility,
     open_remote,
 )
+from ..libs.settings import LINK_MODE_RAW_PROXY, link_mode
 from ..libs.storage import (
+    backend_row,
     local_path,
     object_url,
     public_src,
-    replicas_for,
     thumb_suffix,
 )
 from ..models import Image
@@ -55,6 +65,21 @@ logger = logging.getLogger(__name__)
 
 bp = Blueprint("public", __name__)
 
+
+@bp.after_request
+def _guard_query_token(response):
+    """A PAT in the URL must not outlive the token or reach a third party.
+
+    ``/raw`` otherwise caches objects for a year; caching a credential-bearing
+    URL would keep the bytes readable after the token is revoked. ``no-referrer``
+    keeps the next request from carrying that URL in its ``Referer``.
+    """
+    if request.args.get("token"):
+        response.headers["Cache-Control"] = "no-store"
+        response.headers["Referrer-Policy"] = "no-referrer"
+    return response
+
+
 #: Objects behind a sha URL never change; private ones may only live in the
 #: browser cache, never in a shared one.
 CACHE_SECONDS = 31536000
@@ -64,10 +89,11 @@ CACHE_SECONDS = 31536000
 TARGET_TTL = 30
 
 
-def _cached(response, public: bool, protected: bool = False):
+def _cached(response, public: bool, protected: bool = False,
+            max_age: int | None = None, immutable: bool = True):
     cache = response.cache_control
-    cache.max_age = CACHE_SECONDS
-    cache.immutable = True
+    cache.max_age = max_age if max_age is not None else CACHE_SECONDS
+    cache.immutable = immutable
     if protected:
         #: 防盗链判定依赖 Referer，共享缓存必须按它分区，否则一次命中就绕过校验。
         cache.private = True
@@ -185,46 +211,38 @@ def _proxy(
 
 
 def _relay(url: str, mime: str, headers: dict | None = None):
-    """Relay a backend object; ``None`` when it refuses so the next replica runs."""
+    """Relay a backend object; ``None`` when the origin refuses it."""
     try:
         return _proxy(url, mime, headers, allow_private=True)
     except ApiError:
         #: 不打 URL：私有桶的读地址是带签名的临时地址。
-        logger.warning("storage relay failed, trying the next replica")
+        logger.warning("storage relay failed")
         return None
 
 
-def _targets(row, public: bool, thumb: bool):
-    """Yield what to serve, in read order (backend priority).
+def _targets(row, redirect: bool, thumb: bool):
+    """Yield what to serve for the image's single backend.
 
-    A local replica wins immediately; otherwise each remote replica is offered
-    in turn so a broken one falls through to the next (the relay failure of one
-    bucket must not 404 an image that has another healthy copy). ``object_url``
-    is only asked when that replica is actually reached, which keeps a signing
-    round-trip out of the common path.
+    Local objects are streamed directly; public buckets get a 302 only when
+    ``redirect`` is set (``raw-jump`` / ``direct`` for a public image), otherwise
+    the same URL is relayed so ``raw-proxy`` never exposes it. Private buckets
+    are always relayed via a driver-signed read address.
     """
-    replicas = replicas_for(row)
-    #: 本地副本最便宜：Range 与缓存都由 send_file 处理，不必走网络。
-    for replica in replicas:
-        path = local_path(replica)
-        if path is not None:
-            yield {"kind": "local", "path": str(path)}
-            return
-    for replica in replicas:
-        direct = public_src(replica)
-        if direct is not None:
-            if thumb:
-                direct = direct + thumb_suffix(replica.backend)
-            #: 公开桶：公开图直接 302 到直链；私有图由 sapic 转发隐藏源站。
-            if public:
-                yield {"kind": "redirect", "url": direct}
-                return
-            yield {"kind": "relay", "url": direct}
-            continue
-        #: 私有桶：直链会 403，只能问驱动要临时读地址后再转发。
-        signed = object_url(replica)
-        if signed is None:
-            continue
+    backend = backend_row(row)
+    if backend is None:
+        return
+    path = local_path(row)
+    if path is not None:
+        yield {"kind": "local", "path": str(path)}
+        return
+    direct = public_src(row)
+    if direct is not None:
+        if thumb:
+            direct = direct + thumb_suffix(backend)
+        yield {"kind": "redirect" if redirect else "relay", "url": direct}
+        return
+    signed = object_url(row)
+    if signed is not None:
         yield {
             "kind": "relay",
             "url": signed["url"],
@@ -247,7 +265,10 @@ def _serve_target(target: dict, row, svg: bool, public: bool, protected: bool):
         response = _relay(target["url"], row.mime, target.get("headers"))
         if response is None:
             return None
-        return _cached(_served(response, svg), public=False)
+        #: relay 响应不能标记 immutable：link_mode 切换会改变同一 URL 的响应类型
+        #:（200 代理 → 302 跳转），max_age 缩短为 1 小时让变更尽快生效。
+        return _cached(_served(response, svg), public=False,
+                       protected=protected, immutable=False, max_age=3600)
     return None
 
 
@@ -272,15 +293,21 @@ def _cached_target(key: str) -> dict | None:
 @bp.get("/raw/<sha>")
 def image(sha: str):
     #: IP 访问控制在全局 before_request 已执行，不再在这里重复判断。
+    #: 读图属于 read：Bearer 与 ?token= 的 PAT 都必须带这个 scope，会话不受限。
+    require_scope(SCOPE_READ)
 
     #: 过期图片在清理任务跑之前也必须 404，不能继续对外输出。
     row = Image.get_or_none((Image.sha == sha) & live_condition())
     if row is None:
         raise ApiError("image not found", ErrorCode.NOT_FOUND, 404)
+    #: 三种 link_mode 都先过可见性：私有图只认所有者/管理员（或被共享者），
+    #: 其他人一律 403；PAT 解析出的用户与会话用户走同一条判定。
     if not can_view(current_user(), row):
         raise ApiError("permission denied", ErrorCode.FORBIDDEN, 403)
 
     public = effective_visibility(row) == VISIBILITY_PUBLIC
+    #: raw-proxy 一律代理；raw-jump / direct 只对公开图放行 302。
+    redirect = public and link_mode() != LINK_MODE_RAW_PROXY
     #: SVG 不能在本站源下当文档渲染，否则其中的脚本会以同源身份执行。
     svg = _is_svg(row)
     #: 防盗链只对公开图生效：私有图已经过 can_view，且跨站引用带不上会话 Cookie。
@@ -288,11 +315,11 @@ def image(sha: str):
     if verdict == HOTLINK_BLOCK:
         return _denied()
     protected = verdict == HOTLINK_PASS
-    #: 列表页缩略图：参数跟在 /raw 上，302 目标由后端后缀决定。
+    #: 列表页缩略图：参数跟在 /raw 上，源地址由后端后缀决定。
     thumb = as_bool(request.args.get("thumb"))
-    #: 外链登记：公开图交给浏览器直连源站，私有图由 sapic 转发（不暴露源站）。
+    #: 外链登记：跳转模式下公开图交给浏览器直连源站，其余由 sapic 转发。
     if row.source_url:
-        if public:
+        if redirect:
             return _redirect(row.source_url)
         #: 源站字节没人校验过，只按图片/视频类型转发（见 ``_media_type``）。
         return _cached(
@@ -300,10 +327,13 @@ def image(sha: str):
                 _proxy(row.source_url, row.mime, media_only=True), svg
             ),
             public=False,
+            protected=protected,
+            immutable=False, max_age=3600,
         )
 
     cache_key = RAW_KEY % (sha, 1 if thumb else 0)
-    target = _cached_target(cache_key) if public else None
+    #: 完全代理模式不复用、也不写入跳转决策，切换模式立即生效。
+    target = _cached_target(cache_key) if public and redirect else None
     if target is not None:
         cached = _serve_target(target, row, svg, public, protected)
         if cached is not None:
@@ -311,17 +341,13 @@ def image(sha: str):
         #: 目标已不可用（本地文件被删、后端换过）：丢掉缓存重新解析一次。
         get_cache().delete(cache_key)
 
-    for target in _targets(row, public, thumb):
+    for target in _targets(row, redirect, thumb):
         response = _serve_target(target, row, svg, public, protected)
         if response is None:
             continue
         #: 只缓存不依赖远端请求的决策：relay 每次都要重新取签名地址。
-        if public and target.get("kind") in ("local", "redirect"):
+        if public and redirect and target.get("kind") in ("local", "redirect"):
             get_cache().set(cache_key, json.dumps(target), TARGET_TTL)
         return response
 
     raise ApiError("image data is unavailable", ErrorCode.NOT_FOUND, 404)
-
-
-#: 历史别名：头像等已入库的 URL 存的是 ``/i/<sha>``，保留它避免旧链接 404。
-bp.add_url_rule("/i/<sha>", endpoint="legacy_image", view_func=image)

@@ -15,7 +15,7 @@ import pytest
 
 from sapic.basis.errors import ApiError
 from sapic.libs.settings import get_setting, set_setting
-from sapic.models import Image, ImageBackend, StorageBackend, User
+from sapic.models import Image, StorageBackend, User
 
 READABLE = '''
 __version__ = "0.1.0"
@@ -186,6 +186,9 @@ def test_driver_without_a_read_contract_cannot_be_private(app, client):
 def test_private_backend_relays_a_signed_read(app, client, driver, monkeypatch):
     csrf = login_admin(app, client)
     assert add_backend(client, csrf, driver, "private").status_code == 201
+    with app.app_context():
+        bucket = StorageBackend.get(StorageBackend.name == "bucket")
+        set_setting("upload_backend_id", bucket.id)
 
     image = upload(client, csrf)
     sha = image["sha"]
@@ -214,102 +217,30 @@ def test_private_backend_relays_a_signed_read(app, client, driver, monkeypatch):
     assert remote.closed is True
 
 
-def test_primary_public_replica_lends_its_direct_link(app, client):
-    """A primary public bucket wins ``src`` even when a local replica is higher priority."""
+def test_public_backend_link_uses_domain_and_key(app, client):
+    """A public bucket's direct link is built from domain + object_key."""
     with app.app_context():
-        #: 这条用例覆盖 link_mode=direct 下的选链逻辑；默认 raw 一律给 /raw。
+        #: 这条用例覆盖默认 link_mode=direct 下的选链逻辑，显式写一遍以免依赖 DEFAULTS。
         set_setting("link_mode", "direct")
     csrf = login_admin(app, client)
     sha = upload(client, csrf)["sha"]
     with app.app_context():
         image = Image.get(Image.sha == sha)
-        local = StorageBackend.create(
-            name="local-first",
-            hook_name="up2local",
-            config={"root": "/tmp/sapic-test"},
-            scope="global",
-            visibility="public",
-            priority=1,
-            enabled=True,
-        )
-        cdn = StorageBackend.create(
-            name="cdn-primary",
+        backend = StorageBackend.create(
+            name="cdn",
             hook_name="up2upyun",
             config={"domain": "https://cdn.example.com", "bucket": "b"},
             scope="global",
             visibility="public",
-            priority=5,
-            enabled=True,
-        )
-        ImageBackend.delete().where(ImageBackend.image == image).execute()
-        ImageBackend.create(
-            image=image,
-            backend=local,
-            object_key="a.png",
-            url="/raw/%s" % sha,
-            size=5,
-            state="ok",
-        )
-        #: 主副本是公开桶，url 为空——单副本链接靠 domain + object_key 兜底。
-        ImageBackend.create(
-            image=image,
-            backend=cdn,
-            object_key="test/a.png",
-            size=5,
-            state="ok",
-            is_primary=True,
-        )
-
-    detail = client.get("/api/v2/images/%s" % sha).get_json()["data"]
-    assert detail["image"]["src"] == "https://cdn.example.com/test/a.png"
-
-
-def test_failed_private_replica_falls_back(app, client, driver, monkeypatch):
-    csrf = login_admin(app, client)
-    sha = upload(client, csrf)["sha"]
-    with app.app_context():
-        image = Image.get(Image.sha == sha)
-        private = StorageBackend.create(
-            name="private-bucket",
-            hook_name=driver,
-            config={},
-            scope="global",
-            visibility="private",
             priority=1,
             enabled=True,
         )
-        public = StorageBackend.create(
-            name="public-bucket",
-            hook_name="up2github",
-            config={},
-            scope="global",
-            visibility="public",
-            priority=2,
-            enabled=True,
-        )
-        ImageBackend.delete().where(ImageBackend.image == image).execute()
-        ImageBackend.create(
-            image=image, backend=private, object_key="a.png", size=5, state="ok"
-        )
-        ImageBackend.create(
-            image=image,
-            backend=public,
-            object_key="a.png",
-            url="https://cdn.example.com/a.png",
-            size=5,
-            state="ok",
-        )
+        #: 驱动没返回 url 时，公开桶的链接靠 domain + object_key 兜底拼出。
+        Image.update(
+            backend_id=backend.id,
+            object_key="test/a.png",
+            object_url=None,
+        ).where(Image.id == image.id).execute()
 
     detail = client.get("/api/v2/images/%s" % sha).get_json()["data"]
-    #: 最高优先级副本在私有桶里，不能借用下一个副本的直链。
-    assert detail["image"]["src"] == "http://localhost/raw/%s" % sha
-
-    def failing_open(target, headers=None, allow_private=False):
-        raise ApiError("bucket is down")
-
-    monkeypatch.setattr("sapic.views.public.open_remote", failing_open)
-
-    response = client.get("/raw/%s" % sha)
-    #: 第一个副本失败后换下一个，而不是直接 404。
-    assert response.status_code == 302
-    assert response.headers["Location"] == "https://cdn.example.com/a.png"
+    assert detail["image"]["src"] == "https://cdn.example.com/test/a.png"

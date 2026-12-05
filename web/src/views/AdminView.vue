@@ -16,6 +16,7 @@ const demoOpen = ref([])
 //: 先给 smtp 一个空壳，加载失败时表单绑定也不会炸。
 const form = ref({
   smtp: { host: '', port: 25, user: '', password: '', from: '', tls: false },
+  upload_fetch_proxy_labels: [],
 })
 const loading = ref(false)
 const editable = ref([])
@@ -33,6 +34,9 @@ const testingMail = ref(false)
 const labelBackendRows = ref([])
 const backendOptions = ref([])
 const labelOptions = ref([])
+
+//: 与后端 DEFAULT_LABEL 一致：保留标签代表无标签（新注册）用户，始终可选。
+const DEFAULT_LABEL = 'default'
 
 function syncLabelBackendRows() {
   const map = form.value.label_backend_map || {}
@@ -59,14 +63,19 @@ function removeLabelBackendRow(index) {
   labelBackendRows.value.splice(index, 1)
 }
 
+//: 选项指向后端实例，显示实例名称；同一驱动能建多个实例，驱动标题无法区分。
+function backendLabel(item) {
+  return item.name + (item.enabled ? '' : ` (${t('adminSite.labelBackendDisabled')})`)
+}
+
 async function loadLabelBackendOptions() {
   try {
     const [backends, users] = await Promise.all([
       api.get('/backends'),
       api.get('/users', { query: { limit: 1 } }),
     ])
-    backendOptions.value = (backends?.items || []).filter((item) => item.scope !== 'user')
-    labelOptions.value = users?.labels || []
+    backendOptions.value = backends?.items || []
+    labelOptions.value = [...new Set([DEFAULT_LABEL, ...(users?.labels || [])])]
   } catch (error) {
     ElMessage.error(errorMessage(error, t('adminSite.loadFailed')))
   }
@@ -85,6 +94,9 @@ async function loadSettings() {
   try {
     const data = await api.get('/settings')
     form.value = data?.items || {}
+    if (!Array.isArray(form.value.upload_fetch_proxy_labels)) {
+      form.value.upload_fetch_proxy_labels = []
+    }
     editable.value = data?.editable || []
     syncLabelBackendRows()
   } catch (error) {
@@ -254,7 +266,7 @@ onUnmounted(() => window.removeEventListener('hashchange', onHashChange))
               <el-input v-model="form.upload_allowed_ext" placeholder="jpg,png,gif,webp,mp4" />
             </el-form-item>
             <el-form-item :label="t('adminSite.filenameMode')">
-              <el-select v-model="form.upload_filename_mode" style="width: 220px">
+              <el-select v-model="form.upload_filename_mode" style="width: 250px">
                 <el-option value="original" :label="t('adminSite.filenameModeOriginal')" />
                 <el-option value="hash" :label="t('adminSite.filenameModeHash')" />
                 <el-option value="timestamp" :label="t('adminSite.filenameModeTimestamp')" />
@@ -296,9 +308,17 @@ onUnmounted(() => window.removeEventListener('hashchange', onHashChange))
               <el-input-number v-model="form.image_expire_max_days" :min="0" :max="3650" />
               <span class="form-suffix">{{ t('adminSite.expireMaxUnit') }}</span>
             </el-form-item>
-            <el-form-item :label="t('adminSite.replica')">
-              <el-switch v-model="form.storage_replica" />
-              <span class="form-suffix">{{ t('adminSite.replicaHint') }}</span>
+            <el-form-item :label="t('adminSite.uploadBackend')">
+              <el-radio-group v-model="form.upload_backend_id">
+                <el-radio
+                  v-for="item in backendOptions"
+                  :key="item.id"
+                  :value="item.id"
+                >
+                  {{ backendLabel(item) }}
+                </el-radio>
+              </el-radio-group>
+              <span class="form-suffix">{{ t('adminSite.uploadBackendHint') }}</span>
             </el-form-item>
             <el-form-item :label="t('adminSite.labelBackend')">
               <div style="width: 100%">
@@ -331,10 +351,7 @@ onUnmounted(() => window.removeEventListener('hashchange', onHashChange))
                       v-for="item in backendOptions"
                       :key="item.id"
                       :value="item.id"
-                      :label="
-                        (item.title || item.name) +
-                        (item.enabled ? '' : ' (' + t('adminSite.labelBackendDisabled') + ')')
-                      "
+                      :label="backendLabel(item)"
                     />
                   </el-select>
                   <el-button @click="removeLabelBackendRow(index)">
@@ -352,7 +369,8 @@ onUnmounted(() => window.removeEventListener('hashchange', onHashChange))
             </el-form-item>
             <el-form-item :label="t('adminSite.linkMode')">
               <el-select v-model="form.link_mode" style="width: 220px">
-                <el-option value="raw" :label="t('adminSite.linkModeRaw')" />
+                <el-option value="raw-proxy" :label="t('adminSite.linkModeRawProxy')" />
+                <el-option value="raw-jump" :label="t('adminSite.linkModeRawJump')" />
                 <el-option value="direct" :label="t('adminSite.linkModeDirect')" />
               </el-select>
               <span class="form-suffix">{{ t('adminSite.linkModeHint') }}</span>
@@ -363,6 +381,25 @@ onUnmounted(() => window.removeEventListener('hashchange', onHashChange))
                 :placeholder="t('adminSite.fetchProxyPlaceholder')"
               />
               <span class="form-suffix">{{ t('adminSite.fetchProxyHint') }}</span>
+            </el-form-item>
+            <el-form-item :label="t('adminSite.fetchProxyLabels')">
+              <el-select
+                v-model="form.upload_fetch_proxy_labels"
+                multiple
+                filterable
+                allow-create
+                default-first-option
+                :placeholder="t('adminSite.fetchProxyLabelsPlaceholder')"
+                style="width: 100%"
+              >
+                <el-option
+                  v-for="label in labelOptions"
+                  :key="label"
+                  :value="label"
+                  :label="label"
+                />
+              </el-select>
+              <span class="form-suffix">{{ t('adminSite.fetchProxyLabelsHint') }}</span>
             </el-form-item>
           </el-form>
         </el-tab-pane>
@@ -427,8 +464,6 @@ onUnmounted(() => window.removeEventListener('hashchange', onHashChange))
               <el-switch v-model="form.plaza_enabled" />
               <span class="form-suffix">{{ t('adminSite.plazaHint') }}</span>
             </el-form-item>
-            <!--: 「用户自定义存储」(allow_user_backends) 暂不暴露：用户端的管理界面还没做，
-                 开关打开后普通用户看不到任何入口，等界面就绪再放回来。 -->
             <el-form-item :label="t('adminSite.allowRegister')">
               <el-switch v-model="form.allow_register" />
             </el-form-item>

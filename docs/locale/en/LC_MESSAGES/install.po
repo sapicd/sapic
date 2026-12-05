@@ -3,7 +3,6 @@
 # This file is distributed under the same license as the sapic package.
 # FIRST AUTHOR <EMAIL@ADDRESS>, 2026.
 #
-#, fuzzy
 msgid ""
 msgstr ""
 "Project-Id-Version: sapic 2.0.0-pre\n"
@@ -92,7 +91,6 @@ msgid "由 `sapic_db_url` 指定，默认 SQLite（`server/data/sapic.db`）"
 msgstr "Set by `sapic_db_url`; defaults to SQLite (`server/data/sapic.db`)"
 
 #: ../../install.md:16
-#, fuzzy
 msgid ""
 "依赖由 `server/requirements/` 管理：`base.txt`（运行时，含内置钩子用到的 requests / Pillow /"
 " 七牛 / 又拍云 SDK、缤纷云 S4 用的 boto3）、`dev.txt`（base + 测试）、 `prod.txt`（base + gunicorn + gevent +"

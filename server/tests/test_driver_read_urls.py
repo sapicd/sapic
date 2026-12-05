@@ -19,7 +19,7 @@ def test_builtin_drivers_declare_their_read_capability(app):
     for name in ("up2local", "up2bitiful", "up2qiniu", "up2upyun", "up2github"):
         module = module_of(app, name)
         if name == "up2local":
-            continue  # 本地副本由 /raw 直接读盘，不需要 upimg_url
+            continue  # 本地对象由 /raw 直接读盘，不需要 upimg_url
         assert ext.supports_private_read(module) is True, name
     assert ext.supports_private_read(module_of(app, "up2gitee")) is False
 

@@ -11,19 +11,11 @@ from flask import Blueprint, current_app, request
 from peewee import fn
 
 from ..libs.auth import admin_required
-from ..libs.scheduler import external_leader
-from ..libs.settings import get_setting
-from ..models import (
-    Album,
-    ApiToken,
-    Image,
-    ImageBackend,
-    StorageBackend,
-    User,
-)
 from ..libs.cache import get_cache
+from ..libs.scheduler import external_leader
+from ..libs.settings import get_setting, link_mode
+from ..models import Album, ApiToken, Image, StorageBackend, User
 from ..models.image import STATUS_ENABLED
-from ..models.storage import STATE_OK
 from ..models.user import STATUS_NORMAL, STATUS_PENDING
 from ..utils.web import get_client_ip, ok
 from ..version import __version__
@@ -58,9 +50,6 @@ def get_overview():
     db_url = current_app.config.get("DATABASE_URL", "")
     db_type = urlparse(db_url).scheme or "sqlite"
 
-    #: Only count successfully stored replicas.
-    replicas_total = ImageBackend.select().where(ImageBackend.state == STATE_OK).count()
-
     return ok(
         {
             "client": {
@@ -70,7 +59,7 @@ def get_overview():
             "site_status": {
                 "upload_enabled": get_setting("upload_enabled", True),
                 "allow_register": get_setting("allow_register", True),
-                "link_mode": get_setting("link_mode", "raw"),
+                "link_mode": link_mode(),
                 "plaza_enabled": get_setting("plaza_enabled", False),
             },
             "metrics": {
@@ -93,10 +82,6 @@ def get_overview():
                     "enabled": StorageBackend.select()
                     .where(StorageBackend.enabled == True)
                     .count(),
-                },
-                "replicas": {
-                    "total": replicas_total,
-                    "storage_used": _sum_sizes(ImageBackend, ImageBackend.state == STATE_OK),
                 },
                 "tokens": {"total": ApiToken.select().count()},
             },

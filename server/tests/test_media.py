@@ -5,7 +5,7 @@ import zlib
 from pathlib import Path
 
 from sapic.libs.media import image_size, strip_metadata
-from sapic.models import Image, ImageBackend
+from sapic.models import Image
 
 PNG_MAGIC = b"\x89PNG\r\n\x1a\n"
 
@@ -145,8 +145,7 @@ def test_upload_records_size_and_strips_metadata(app, client):
 
     with app.app_context():
         row = Image.get(Image.sha == image["sha"])
-        replica = ImageBackend.get(ImageBackend.image == row)
-        stored = Path(app.config["STORAGE_DIR"]) / replica.object_key
+        stored = Path(app.config["STORAGE_DIR"]) / row.object_key
         assert b"Exif" not in stored.read_bytes()
         assert row.width == 800 and row.height == 600
 

@@ -11,8 +11,9 @@ v1 layout (all keys are prefixed with ``picbed:``)::
                                    status/src/sender/title/is_video
     TTL of image:<sha>      int    seconds left before v1 expired the object
 
-v2 target: ``users`` / ``albums`` / ``images`` / ``image_backends`` in **MySQL or
+v2 target: ``users`` / ``albums`` / ``images`` in **MySQL or
 PostgreSQL** (SQLite is allowed for a rehearsal only, see ``--allow-sqlite``).
+Each image stores its single backend directly on the ``images`` row.
 
 What is migrated:
 
@@ -24,12 +25,12 @@ What is migrated:
   link users already published. How the bytes are dealt with depends on where
   v1 kept them:
 
-  - local upload directory -> re-uploaded through the primary storage backend
+  - local upload directory -> re-uploaded through the default storage backend
     (``--v1-upload-dir``; omit it when v1 only ever used a cloud driver, then
     every image goes through the bucket / external-link paths below);
   - already in the bucket of an enabled cloud backend (``up2upyun`` /
     ``up2qiniu``, i.e. ``src`` starts with its ``domain``) -> the object is
-    **adopted in place**: an ``ok`` replica on that very backend records the
+    **adopted in place**: the ``images`` row records that backend plus the
     existing key/url and nothing is copied, so deletes still reach the real
     object (``images_adopted``). The backend is picked by domain, not by upload
     priority: a local backend may outrank the cloud one. Use
@@ -138,11 +139,11 @@ from sapic.libs.media import image_size  # noqa: E402
 from sapic.libs.storage import (  # noqa: E402
     LOCAL_DRIVER,
     driver_backend,
-    list_backends,
+    enabled_backend_dicts,
     save_object,
 )
 from sapic.libs.users import validate_username  # noqa: E402
-from sapic.models import Album, Image, ImageBackend, User  # noqa: E402
+from sapic.models import Album, Image, User  # noqa: E402
 from sapic.models.album import VISIBILITY_PRIVATE, VISIBILITY_PUBLIC  # noqa: E402
 from sapic.models.base import now  # noqa: E402
 from sapic.models.image import STATUS_ENABLED  # noqa: E402
@@ -218,7 +219,7 @@ def src_object_key(src: str, domain: str) -> str | None:
     """Bucket key of ``src`` when the object is served straight from ``domain``.
 
     v1 did not have to keep bytes locally: with ``up2upyun`` / ``up2qiniu`` the
-    file already sits in the bucket. Re-registering that object as a replica
+    file already sits in the bucket. Recording that backend on the ``images`` row
     beats downloading and re-uploading it -- and beats demoting the image to an
     external link, which would tag it as "外链" and keep the old host alive.
     """
@@ -243,11 +244,12 @@ def src_object_key(src: str, domain: str) -> str | None:
 def adopt_targets(backends: list[dict], override: str = "") -> list[tuple[dict, str]]:
     """``(backend, public prefix)`` pairs whose bucket may already hold v1 objects.
 
-    Adoption has to record the replica on the backend that really owns the
-    object. Attributing it to ``backends[0]`` breaks as soon as a local backend
-    outranks the cloud one: the key of a v1 Upyun object would be attached to
-    ``up2local``, whose ``upimg_delete`` looks for a file that was never written
-    there, so deleting the image silently leaves the bucket object behind.
+    Adoption has to record the backend that really owns the object on the
+    ``images`` row. Attributing it to ``backends[0]`` breaks as soon as a local
+    backend outranks the cloud one: the key of a v1 Upyun object would be
+    attached to ``up2local``, whose ``upimg_delete`` looks for a file that was
+    never written there, so deleting the image silently leaves the bucket
+    object behind.
     """
     def domain_of(backend: dict) -> str:
         config = driver_backend(backend).get("config") or {}
@@ -256,7 +258,7 @@ def adopt_targets(backends: list[dict], override: str = "") -> list[tuple[dict, 
     targets: list[tuple[dict, str]] = []
     for backend in backends:
         #: ``up2local`` stores on this machine; v1 bytes found there are
-        #: re-uploaded through the primary backend instead of being adopted.
+        #: re-uploaded through the default backend instead of being adopted.
         if backend.get("hook_name") == LOCAL_DRIVER:
             continue
         domain = domain_of(backend)
@@ -276,7 +278,7 @@ def adopt_targets(backends: list[dict], override: str = "") -> list[tuple[dict, 
     #: cloud backend is disabled, missing or lacks a domain -- deletes then look
     #: in the local storage directory and silently leave the object in the
     #: bucket. Keep ``override`` for that case: the caller reports it as a
-    #: configuration problem instead of writing a wrong replica.
+    #: configuration problem instead of writing a wrong backend on the row.
     if not backends:
         return []
     primary = backends[0]
@@ -361,7 +363,7 @@ class Migrator:
         self.primary = None
         #: Real ``User`` rows, used to attach images to their owner.
         #: ``(backend, prefix)`` pairs an object may be adopted from; the backend
-        #: is the one that owns the bucket, not necessarily the upload primary.
+        #: is the one that owns the bucket, not necessarily the upload default.
         self.adopt_targets: list[tuple[dict, str]] = []
         #: Prefixes only, kept for the "Not adopted" report.
         self.adopt_prefixes: list[str] = []
@@ -551,9 +553,9 @@ class Migrator:
 
         source = str(meta.get("src") or image.source_url or "")
         adopted = self._reuse_object(source) if source else None
-        #: ``(replica id, target backend id, url)`` for a replica attached to the
-        #: wrong backend by an older run.
-        repair = None
+        #: 单副本后对象归属直接记在 images 行上，认领与「错挂后端」修复都是
+        #: 同一条 UPDATE：``(backend_id, object_key, object_url)``。
+        object_update = None
         if adopted is None:
             if image.source_url:
                 self.stats["images_refresh_skipped"] += 1
@@ -561,58 +563,42 @@ class Migrator:
                     self.unmatched.append("%s: %s" % (image.sha, source))
         else:
             backend, key, url = adopted
-            if ImageBackend.get_or_none(
-                (ImageBackend.image == image)
-                & (ImageBackend.backend == backend["id"])
-            ) is not None:
-                #: 副本已在正确的后端上（早年跑过一次采纳），只补元数据即可。
-                adopted = None
+            if image.backend_id == backend["id"] and not image.source_url:
+                #: 已认领到正确的后端（早年跑过一次），只补元数据即可。
+                pass
+            elif image.object_key or image.source_url:
+                #: 早期版本把云上对象挂在了上传主后端（如 up2local）上，删除时
+                #: 那个驱动去本地找文件，bucket 里的对象就一直留着；外链行同理
+                #: 需要清掉 source_url 才能被 /raw 从真实对象读取。
+                object_update = (backend["id"], key, url)
+                updates["source_url"] = None
+                updates["store_state"] = STATE_OK
+                updates["etag"] = sender_etag(result)
             else:
-                stray = ImageBackend.get_or_none(
-                    (ImageBackend.image == image) & (ImageBackend.object_key == key)
-                )
-                if stray is not None:
-                    #: 早期版本把云上对象挂在了上传主后端（如 up2local）上，删除
-                    #: 时那个驱动去本地找文件，bucket 里的对象就一直留着。
-                    repair = (stray.id, backend["id"], url)
-                elif not image.source_url:
-                    #: 本地重传过的图既没有 source_url、也没有错挂副本，不要凭空
-                    #: 补一条可能指向已被删对象的副本。
-                    adopted = None
-                else:
-                    updates["source_url"] = None
+                #: 本地重传过的图没有任何对象记录，不要凭空补一条可能指向
+                #: 已被删对象的记录。
+                pass
 
-        if not updates and adopted is None and repair is None:
+        if not updates and object_update is None:
             return
         if self.dry_run:
-            if adopted is not None or repair is not None:
+            if object_update is not None:
                 self.stats["images_adopted"] += 1
             return
 
         try:
             with db.atomic():
-                if repair is not None:
-                    replica_id, backend_id, url = repair
-                    ImageBackend.update(backend=backend_id, url=url).where(
-                        ImageBackend.id == replica_id
-                    ).execute()
-                    self.stats["images_adopted"] += 1
-                elif adopted is not None:
-                    target, key, url = adopted
-                    ImageBackend.create(
-                        image=image,
-                        backend=target["id"],
+                if object_update is not None:
+                    backend_id, key, url = object_update
+                    updates.update(
+                        backend_id=backend_id,
                         object_key=key,
-                        url=url,
-                        size=updates.get("size", image.size or 0),
-                        etag=sender_etag(result),
-                        is_primary=target["id"] == self.primary["id"],
-                        state=STATE_OK,
-                        created_at=now(),
+                        object_url=url,
                     )
-                    self.stats["images_adopted"] += 1
                 if updates:
                     Image.update(**updates).where(Image.id == image.id).execute()
+                if object_update is not None:
+                    self.stats["images_adopted"] += 1
         except Exception as exc:  # noqa: BLE001 - one bad row must not stop the run
             self._fail("image %s: %s" % (image.sha, exc))
 
@@ -711,9 +697,9 @@ class Migrator:
         result = sender_meta(meta)
         mime = guess_type(filename)[0] or ""
         etag = None
-        #: Backend that owns the replica; the upload primary unless the object is
+        #: Backend that owns the object; the upload default unless the object is
         #: adopted from another backend's bucket.
-        replica_backend = None
+        object_backend = None
 
         if stored is not None:
             size = stored.get("size") or len(stream)
@@ -721,13 +707,13 @@ class Migrator:
             dimensions = image_size(stream, object_ext or suffix)
             etag = stored.get("etag")
             source_url = None
-            replica_backend = self.primary
-            replica_key = stored.get("path") or ""
-            replica_url = stored.get("src")
+            object_backend = self.primary
+            object_key = stored.get("path") or ""
+            object_url = stored.get("src")
         elif adopted is not None:
-            #: v1 的字节还在某个 bucket 里（又拍云/七牛）：登记成副本即可，
+            #: v1 的字节还在某个 bucket 里（又拍云/七牛）：只登记归属即可，
             #: 不下载、不重传，删除时也会走该后端的驱动真正删掉对象。
-            replica_backend, replica_key, replica_url = adopted
+            object_backend, object_key, object_url = adopted
             size = sender_size(result) or 0
             dimensions = sender_dims(result)
             etag = sender_etag(result)
@@ -740,8 +726,8 @@ class Migrator:
             size = sender_size(result) or 0
             dimensions = sender_dims(result)
             source_url = src or None
-            replica_key = ""
-            replica_url = None
+            object_key = ""
+            object_url = None
             self.stats["images_external"] += 1
             if source_url is None:
                 self._fail("image %s: file missing and no src to fall back to" % sha)
@@ -750,7 +736,8 @@ class Migrator:
         try:
             with db.atomic():
                 album = self._album(owner, str(meta.get("album") or "").strip())
-                image = Image.create(
+                backend = object_backend or self.primary
+                Image.create(
                     sha=sha,
                     owner=owner,
                     album=album,
@@ -766,23 +753,16 @@ class Migrator:
                     #: faithful default; ``--visibility private`` tightens it.
                     visibility=self.visibility,
                     source_url=source_url,
+                    #: 单副本：外链行没有对象，其余行把归属直接写在 images 上。
+                    backend_id=backend["id"] if source_url is None else None,
+                    object_key=object_key if source_url is None else "",
+                    object_url=object_url if source_url is None else None,
+                    etag=etag,
+                    store_state=STATE_OK,
                     created_at=created_at,
                     updated_at=created_at,
                     expire_at=expire_at,
                 )
-                if source_url is None:
-                    backend = replica_backend or self.primary
-                    ImageBackend.create(
-                        image=image,
-                        backend=backend["id"],
-                        object_key=replica_key,
-                        url=replica_url,
-                        size=size,
-                        etag=etag,
-                        is_primary=backend["id"] == self.primary["id"],
-                        state=STATE_OK,
-                        created_at=now(),
-                    )
         except Exception as exc:  # noqa: BLE001 - one bad row must not stop the run
             self._fail("image %s: %s" % (sha, exc))
             if stored is not None:
@@ -802,12 +782,12 @@ class Migrator:
         if self.args.skip_images:
             return self.stats
 
-        backends = list_backends(None)
+        backends = enabled_backend_dicts()
         if not backends:
             raise SystemExit("no enabled storage backend; start sapic once first")
         self.primary = backends[0]
         print(
-            "Primary backend: %s (%s)"
+            "Default backend: %s (%s)"
             % (self.primary.get("name"), self.primary.get("hook_name"))
         )
         override = str(getattr(self.args, "v1_src_prefix", "") or "").strip()
@@ -986,7 +966,7 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help=(
             "repair rows migrated before: external links whose object is "
-            "already in the primary backend's bucket become ok replicas"
+            "already in a cloud backend's bucket are adopted onto that backend"
         ),
     )
     parser.add_argument(

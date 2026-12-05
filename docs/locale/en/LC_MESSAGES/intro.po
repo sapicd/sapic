@@ -3,7 +3,6 @@
 # This file is distributed under the same license as the sapic package.
 # FIRST AUTHOR <EMAIL@ADDRESS>, 2026.
 #
-#, fuzzy
 msgid ""
 msgstr ""
 "Project-Id-Version: sapic 2.0.0-pre\n"
@@ -165,14 +164,13 @@ msgstr ""
 "(`/api/v2/me/backends`, site switch `allow_user_backends`)."
 
 #: ../../intro.md:31
-#, fuzzy
 msgid ""
 "**扩展**：内置本地 / 缤纷云 S4 / 七牛 / 又拍云 / GitHub / Gitee 驱动、WebP 后处理、OIDC 统一登录、 "
 "SendCloud 邮件通道；第三方包通过钩子体系接入，后台可安装、启停、配置。"
 msgstr ""
 "**Extensions**: built-in local / Bitiful S4 / Qiniu / Upyun / GitHub / "
-"Gitee drivers, WebP post-processing, OIDC OIDC login and a SendCloud mail"
-" transport; third-party packages plug in through hooks and can be "
+"Gitee drivers, WebP post-processing, OIDC login and a SendCloud email "
+"transport; third-party packages plug in through hooks and can be "
 "installed, toggled and configured in the admin."
 
 #: ../../intro.md:33

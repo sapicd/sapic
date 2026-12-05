@@ -46,10 +46,10 @@ cd server && ../.venv/bin/python -c "import json; from sapic.basis.conf import l
 | 分组 | 键 |
 | --- | --- |
 | 站点展示 | `site_name`、`site_keywords`、`site_description`、`site_logo`、`site_background`、`site_background_mobile`、`site_background_opacity`、`site_icp`、`site_footer`、`site_announcement`、`login_notice` |
-| 上传 | `allow_anonymous_upload`、`upload_notice`、`upload_allowed_ext`、`upload_image_max_size`、`upload_video_max_size`、`upload_count_limit`、`upload_filename_mode`、`allow_video`、`upload_fetch_proxy`（URL 抓取代理，见下） |
+| 上传 | `allow_anonymous_upload`、`upload_notice`、`upload_allowed_ext`、`upload_image_max_size`、`upload_video_max_size`、`upload_count_limit`、`upload_filename_mode`、`allow_video`、`upload_fetch_proxy`（URL 抓取代理，见下）、`upload_fetch_proxy_labels`（可使用代理的用户标签） |
 | 有效期 | `image_expire_default_days`、`image_expire_max_days`（0 表示不启用规则） |
-| 存储 | `storage_replica`（多副本）、`label_backend_map`（用户标签分流）、`allow_user_backends`、`user_backend_limit` |
-| 外链与访问控制 | `link_mode`（`raw` 统一出口 / `direct` 存储直链）、`raw_rate_limit`（次 / 分钟，0 关闭）、`ip_access_mode`（全站 `off` / `allow` / `deny`）、`ip_access_list`（IP / CIDR）、`ua_control_enabled`、`ua_allow_empty`、`ua_block_keywords`、`hotlink_allow_empty`（Referer 允许空来源） |
+| 存储 | `upload_backend_id`（默认上传后端）、`label_backend_map`（用户标签分流） |
+| 图片访问与访问控制 | `link_mode`（`raw-proxy` 完全代理 / `raw-jump` 公开图跳转 / `direct` 直链）、`raw_rate_limit`（次 / 分钟，0 关闭）、`ip_access_mode`（全站 `off` / `allow` / `deny`）、`ip_access_list`（IP / CIDR）、`ua_control_enabled`、`ua_allow_empty`、`ua_block_keywords`、`hotlink_allow_empty`（Referer 允许空来源） |
 | 注册与账号 | `allow_register`、`register_review`、`password_login`、`forbidden_username`、`default_album_visibility` |
 | 审核 | `review_auto_purge`（默认关；开则 moderator 判 `block` 立即删除，不进审核队列，误判不可挽回） |
 | 演示账号 | `demo_rotate_enabled`、`demo_rotate_username`、`demo_rotate_password`、`demo_rotate_interval`（秒，默认 86400）、`demo_purge_enabled`、`demo_purge_interval`（秒，默认 2592000） |
@@ -66,6 +66,10 @@ cd server && ../.venv/bin/python -c "import json; from sapic.basis.conf import l
   目前只有 URL 上传的服务端抓取会用到它，存储后端的内部地址永远直连。
   两次都失败时错误消息带原因（如 `remote fetch failed: http 403` / `... : network error`），
   服务端日志里还有一行 `direct url fetch failed (...), retrying via proxy` 说明确实兜底了。
+  `upload_fetch_proxy_labels` 列出除管理员外可用该代理的用户标签，留空即仅管理员可用；
+  `default` 是保留标签，代表**没有标签的账号**（新注册用户默认如此），显式打了 `default` 标签的账号与它等价，
+  用户筛选、标签分流与此处代理授权选 `default` 都会命中这一组；
+  匿名上传始终直连，只授权可信账号（代理自行解析地址会绕过本站的地址校验）。
 
 - `upload_count_limit` 是**单次批次**的前端队列限制，后端每次请求只处理一个文件，
   想限制「每天能传多少」要另立语义。
@@ -73,7 +77,8 @@ cd server && ../.venv/bin/python -c "import json; from sapic.basis.conf import l
   `hash`（最终落盘字节的 sha256 前 32 位，相同内容得到同一文件名）、`timestamp`（时间戳 + 随机串）。
   只影响之后的上传，已有图片、已发布的 `/raw/<sha>` 与详情页/下载用的原始文件名都不变；
   目录仍是 `{用户}/{Y}/{m}/{d}`。hash 模式下同一内容可能共用同一个对象，删到最后一个引用才会删文件。
-- `label_backend_map`（`{标签: 后端 id}`）按标签指定新上传的后端，细节见「存储后端」扩展文档。
+- `label_backend_map`（`{标签: 后端 id}`）按标签指定新上传的后端，`default` 键即无标签用户；
+  细节见「存储后端」扩展文档。
 - `image_expire_max_days` 一旦大于 0，就不允许再创建永久图片，未指定时按上限处理。
 - `allow_video` 关掉后视频后缀直接拒收；后缀白名单仍是第一道门。
 - `upload_allowed_ext` 默认**不含 `svg`**：SVG 能在同源执行脚本，只有明确加回才允许上传
@@ -90,9 +95,15 @@ cd server && ../.venv/bin/python -c "import json; from sapic.basis.conf import l
 - `site_announcement`（全站公告）只解析三种排版：`**加粗**`、`[文字](https://链接)`、
   空行分段（单换行也换行）。链接只认 `http(s)://` 与 `mailto:`，其余写法按原文显示；
   它是纯文本语法，**不执行任何 HTML 标签**（前端用节点构造渲染，没有 `v-html`）。
-- `link_mode` 默认 `raw`：**所有**图片对外都是 `/raw/<sha>`，公开副本再 302 到存储直链。
-  这是唯一能让防盗链、IP 访问控制与限速覆盖全部图片的形态；`direct` 仍可用（少一次跳转），
-  但公开图的规则得在 CDN/nginx 上另配。302 一律 `Cache-Control: no-store`，否则判定会被缓存住。
+- `link_mode` 默认 `direct`（直链）：公开图直接把存储直链交给浏览器，私有图仍走 `/raw`；
+  后端没配 `domain` 或只有本地对象时公开图也回落 `/raw/<sha>`。`raw-jump`（RAW跳转）保持
+  统一出口但把公开图 302 到存储直链（私有图仍代理），`raw-proxy`（RAW代理，完全代理）让
+  **所有**图片都由 sapic 转发字节，是唯一能让防盗链、IP 访问控制与限速覆盖每次读取的形态。
+  默认直链不经过 sapic，规则得在 CDN/nginx 上另配。302 一律 `Cache-Control: no-store`，
+  否则判定会被缓存住。两态时代库里已存的 `raw` 会被归一为 `raw-proxy`，其它未知值回落
+  `direct`。三种模式都先做用户鉴权：私有图只认所有者/管理员（或被共享者），
+  其他人 403，`raw-jump` / `direct` 只对公开图放行直链；无会话的客户端可在
+  `/raw/<sha>` 后附 `?token=<PAT>`（需 `read` scope），用法见[鉴权](api.md#鉴权)。
 - 后台站点设置的标签页支持锚点：`#site`、`#upload`、`#security`、`#system`、`#mail`。
 - `raw_rate_limit` 默认 100 次 / 分钟，与 `api_rate_limit` 各自计数，互不占用对方的额度；
   `/raw` 的解析结果（本地路径 / 302 目标）缓存 30 秒，配了 `sapic_redis_url` 时跨 worker 共享，

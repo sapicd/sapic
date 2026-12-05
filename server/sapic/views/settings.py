@@ -12,7 +12,14 @@ from ..libs.access import clean_mode, validate_ip_list
 from ..libs.auth import admin_required
 from ..libs.mail import SMTP_DEFAULTS, mail_ready, send_test_mail
 from ..libs.ratelimit import forget_rate_limit
-from ..libs.settings import DEFAULTS, UPLOAD_FILENAME_MODES, get_setting, set_setting
+from ..libs.settings import (
+    DEFAULTS,
+    LINK_MODES,
+    UPLOAD_FILENAME_MODES,
+    get_setting,
+    link_mode,
+    set_setting,
+)
 from ..libs.users import normalize_labels, normalize_username, validate_password
 from ..models import StorageBackend
 from ..models.storage import SYSTEM_SCOPES
@@ -58,7 +65,6 @@ _INT_KEYS = {
     "upload_count_limit": (1, 100),
     "upload_image_max_size": (1, 1024),
     "upload_video_max_size": (1, 1024),
-    "user_backend_limit": (1, 20),
     #: 0 表示不启用（永久 / 不限制上限）。
     "image_expire_default_days": (0, 3650),
     "image_expire_max_days": (0, 3650),
@@ -75,14 +81,12 @@ _INT_KEYS = {
 _BOOL_KEYS = {
     "allow_anonymous_upload",
     "allow_register",
-    "allow_user_backends",
     "allow_video",
     "demo_purge_enabled",
     "demo_rotate_enabled",
     "hotlink_allow_empty",
     "password_login",
     "plaza_enabled",
-    "storage_replica",
     "register_review",
     "review_auto_purge",
     "ua_allow_empty",
@@ -92,7 +96,7 @@ _BOOL_KEYS = {
 
 #: Enum settings and their accepted values.
 _ENUM_KEYS = {
-    "link_mode": ("raw", "direct"),
+    "link_mode": LINK_MODES,
     "upload_filename_mode": UPLOAD_FILENAME_MODES,
 }
 
@@ -112,6 +116,8 @@ EDITABLE_KEYS = sorted(
         "smtp",
         "demo_rotate_password",
         "label_backend_map",
+        "upload_backend_id",
+        "upload_fetch_proxy_labels",
     }
 )
 
@@ -126,6 +132,8 @@ def _smtp_payload() -> dict:
 
 def _payload_of_settings() -> dict:
     items = {key: get_setting(key) for key in DEFAULTS}
+    #: 历史库里可能存着两态时代的 ``raw``；统一回规范值，后台下拉才不会落空。
+    items["link_mode"] = link_mode()
     items["smtp"] = _smtp_payload()
     if items.get("demo_rotate_password"):
         items["demo_rotate_password"] = DEMO_PASSWORD_MASK
@@ -217,10 +225,35 @@ def _clean_label_backend_map(value) -> dict:
     return cleaned
 
 
+def _clean_upload_backend_id(value):
+    """Validate the single fallback backend; ``None`` clears the setting."""
+    if value is None or value == "":
+        return None
+    if isinstance(value, bool) or not isinstance(value, int) or value <= 0:
+        raise ApiError("upload_backend_id must be a backend id", ErrorCode.PARAM_ERROR)
+    row = StorageBackend.get_or_none(StorageBackend.id == value)
+    if (
+        row is None
+        or row.scope not in SYSTEM_SCOPES
+        or not row.enabled
+    ):
+        raise ApiError(
+            "upload backend is unavailable", ErrorCode.PARAM_ERROR
+        )
+    return value
+
+
 def _clean(key: str, value):
     """Validate one setting value, raising ``ApiError`` when out of contract."""
     if key == "label_backend_map":
         return _clean_label_backend_map(value)
+
+    if key == "upload_fetch_proxy_labels":
+        #: 空列表表示回到「只有管理员可用」；标签写法与用户标签共用一套规则。
+        return normalize_labels(value)
+
+    if key == "upload_backend_id":
+        return _clean_upload_backend_id(value)
 
     if key == "smtp":
         return _clean_smtp(value)

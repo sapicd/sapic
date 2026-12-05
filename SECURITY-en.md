@@ -75,9 +75,11 @@ narrow, and these rules are covered by tests (`server/tests/test_images.py`):
 - **No redirects.** A `3xx` answer is reported as `400` and not followed; a redirect would be a second
   request to an address the caller never named. Storage backend read URLs, which sapic builds itself, still
   follow redirects hop by hop.
-- **Proxy is administrator-only.** When `upload_fetch_proxy` is configured, only an administrator's upload
-  may fall back to it, because a proxied fetch is resolved and connected by the proxy and therefore leaves
-  the checks above. Anonymous and regular uploads always connect directly.
+- **Proxy is administrator-only by default.** With `upload_fetch_proxy` configured, only administrators and
+  signed-in accounts carrying a tag listed in `upload_fetch_proxy_labels` may fall back to it; `default` is a
+  reserved tag for untagged (newly registered) accounts. Because a proxied fetch is resolved and connected
+  by the proxy, it leaves the checks above. Anonymous uploads always connect directly, so grant this only
+  to trusted accounts.
 
 ## Verifying a fix
 

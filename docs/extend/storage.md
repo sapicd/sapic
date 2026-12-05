@@ -53,13 +53,11 @@ def upimg_url(save_result, filename="", backend=None, expires=300) -> dict      
 
 1. 在后台启用钩子（`PATCH /api/v2/hooks/<name>`）后，`sync_backends()` 会自动创建一条
    `scope=system` 的后端行，所以「启用驱动」就是唯一的必要动作。
-2. 后台「存储后端」页可以再建多个实例（不同桶/目录）、调整优先级、单独配置、启停。
-   `priority` 数值**越小越优先**：写入走数值最小的那行，读取（以及 `link_mode=direct` 下的直链）
-  按升序回退。
-3. 上传时数值最小的后端同步写，成功后才返回；其余启用后端由后台线程池异步补副本
-   （`storage_replica` 关掉就只有单副本）。
-4. 站点设置 `label_backend_map` 可以按用户标签覆盖这套优先级：命中的账号只写指定后端，
-   不补其它副本；命中多个不同后端、或目标后端被禁用 / 删除 / 驱动未启用时直接拒绝上传，
+2. 后台「存储后端」页可以再建多个实例（不同桶/目录）、单独配置、启停；图片只归属
+   `upload_backend_id` 指定的那一个后端，不再按 `priority` 自动择优或补副本。
+3. 上传只写这一个后端，成功后才返回；读取也只认 `images.backend_id` 指向的行。
+4. 站点设置 `label_backend_map` 可以按用户标签覆盖默认后端：命中的账号只写指定后端；
+   命中多个不同后端、或目标后端被禁用 / 删除 / 驱动未启用时直接拒绝上传，
    不回落默认后端。它只作用于新上传，读取仍按图片登记的副本回退。
 5. 删除图片、过期清理都会对每个副本调用 `upimg_delete`；后端仍持有副本时不允许删除该后端。
 
@@ -85,10 +83,10 @@ def upimg_url(save_result, filename="", backend=None, expires=300) -> dict      
 
 1. `image_src()` 只认 `public` 后端的直链，`private` 后端即使驱动返回了 `src` 也不用；
 2. 浏览器请求 `/raw/<sha>`，sapic 先做可见性 / 防盗链校验；
-3. 找到该副本，调驱动的 `upimg_url(save_result, backend, expires)`；
+3. 按 `images.backend_id` 找到唯一后端，调驱动的 `upimg_url(save_result, backend, expires)`；
 4. 驱动返回临时读地址（有效期由驱动决定，默认建议 300 秒）；
 5. sapic 在服务端拉取并流式转发（**不 302**），签名地址与凭据都不会到浏览器；
-6. 某个副本失败就换下一个副本，而不是直接 404。
+6. 该对象取不到就 404，不再回退其它后端。
 
 `upimg_url` 的返回值：
 

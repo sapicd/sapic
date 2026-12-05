@@ -79,12 +79,6 @@ function resultText(job) {
   if (!last) return t('adminScheduler.never')
   if (!last.ok) return t('adminScheduler.failed')
   const result = last.result || {}
-  if (job.id === 'backend_migrate') {
-    return t('adminScheduler.migrated', {
-      n: (result.done ?? 0) + (result.failed ?? 0),
-      failed: result.failed ?? 0,
-    })
-  }
   if (job.id === 'purge_expired') {
     return t('adminScheduler.purged', { n: result.removed ?? 0 })
   }

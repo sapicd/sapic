@@ -111,10 +111,9 @@ def test_public_endpoints_require_no_credentials(spec):
 
 
 def test_non_json_endpoints_are_hidden(spec):
-    """文档只描述 JSON API：HTML 页面、302 跳转与图片字节流都不进文档。"""
+    """文档只描述 JSON API：HTML 页面与图片字节流都不进文档。"""
     assert "/api/v2/docs" not in spec["paths"]
     assert "/raw/{sha}" not in spec["paths"]
-    assert "/i/{sha}" not in spec["paths"]
 
 
 def test_references_and_operation_ids_are_valid(spec):

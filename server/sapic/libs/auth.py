@@ -36,12 +36,14 @@ SCOPE_ADMIN = "admin"
 PAT_SCOPES = (SCOPE_READ, SCOPE_UPLOAD, SCOPE_WRITE, SCOPE_ADMIN)
 DEFAULT_PAT_SCOPES = (SCOPE_READ, SCOPE_UPLOAD, SCOPE_WRITE)
 
-#: Endpoint → scopes accepted for a ``?token=`` credential. Userscript managers
-#: cannot set request headers when fetching the installer, so that single
-#: endpoint reads the token from the URL; ``write``/``admin`` are never allowed
-#: there. Everything else is header/session only.
+#: Endpoint → scopes accepted for a ``?token=`` credential. Some clients cannot
+#: set request headers: userscript installers need ``upload``, while ``<img>``
+#: tags and Markdown embeds need ``read`` so a PAT can open private images on
+#: ``/raw``. ``write``/``admin`` are never allowed there. Every other endpoint
+#: is header/session only.
 QUERY_TOKEN_SCOPES: dict[str, tuple[str, ...]] = {
     "userscript.script": (SCOPE_UPLOAD,),
+    "public.image": (SCOPE_READ,),
 }
 
 #: Token authentication rewrites ``last_used_at``; throttling keeps a polling
@@ -160,7 +162,7 @@ def _load_current_user() -> None:
     if token:
         resolved = resolve_pat(token)
         allowed = QUERY_TOKEN_SCOPES.get(request.endpoint or "", ())
-        #: URL 里的令牌只用于取油猴脚本，宽权限令牌不允许走 query。
+        #: URL 里的令牌按端点限定 scope，宽权限令牌不允许走 query。
         if resolved is not None and any(
             scope in allowed for scope in resolved[1]
         ):
