@@ -956,6 +956,74 @@ def check_upload_limits(filename: str, size: int) -> None:
         raise ApiError("file exceeds %d MB" % limit_mb, ErrorCode.PARAM_ERROR, 413)
 
 
+def _user_usage(owner) -> tuple[int, int]:
+    """Live bytes and image count currently held by ``owner``."""
+    live = (Image.owner == owner) & live_condition()
+    used_bytes = Image.select(fn.COALESCE(fn.SUM(Image.size), 0)).where(live).scalar()
+    used_count = Image.select(fn.COUNT(Image.id)).where(live).scalar()
+    return int(used_bytes or 0), int(used_count or 0)
+
+
+def _tag_quota_caps(owner) -> tuple[int | None, int | None]:
+    """Tightest per-tag caps applying to ``owner``, one value per dimension.
+
+    The account's effective tags are matched against the ``label_upload_quota_map``
+    setting; a tag with several caps contributes its own value and the smallest
+    (strictest) one wins. ``None`` means that dimension is not capped by any tag.
+    """
+    mapping = get_setting("label_upload_quota_map") or {}
+    if not isinstance(mapping, dict) or not mapping:
+        return None, None
+    labels = effective_labels(getattr(owner, "labels", None))
+    byte_cap: int | None = None
+    count_cap: int | None = None
+    for label, spec in mapping.items():
+        if not isinstance(spec, dict) or label not in labels:
+            continue
+        for kind in ("bytes", "count"):
+            raw = spec.get(kind)
+            if not isinstance(raw, int) or isinstance(raw, bool) or raw <= 0:
+                continue
+            if kind == "bytes":
+                byte_cap = raw if byte_cap is None else min(byte_cap, raw)
+            else:
+                count_cap = raw if count_cap is None else min(count_cap, raw)
+    return byte_cap, count_cap
+
+
+def _tightest(a, b):
+    """The stricter of two optional limits; ``None`` is treated as no limit."""
+    if a is None:
+        return b
+    if b is None:
+        return a
+    return min(a, b)
+
+
+def check_upload_quota(owner, size: int) -> None:
+    """Reject an upload that would push ``owner`` past a configured cap.
+
+    Caps are cumulative: the bytes/count already in the account plus the
+    incoming image must stay within the tightest applicable limit. Two sources
+    combine — a per-user cap on the ``users`` row and per-tag caps from the
+    ``label_upload_quota_map`` setting — and each dimension takes the smaller
+    (stricter) limit. Anonymous uploads have neither, so they are exempt.
+
+    ``size`` is the incoming payload's byte length before post-processing, which
+    overestimates the stored size and therefore errs on the safe side.
+    """
+    if owner is None:
+        return
+    used_bytes, used_count = _user_usage(owner)
+    tag_bytes, tag_count = _tag_quota_caps(owner)
+    byte_cap = _tightest(owner.upload_quota_bytes, tag_bytes)
+    count_cap = _tightest(owner.upload_quota_count, tag_count)
+    if byte_cap is not None and used_bytes + size > byte_cap:
+        raise ApiError("upload quota exceeded", ErrorCode.FORBIDDEN, 403)
+    if count_cap is not None and used_count + 1 > count_cap:
+        raise ApiError("upload quota exceeded", ErrorCode.FORBIDDEN, 403)
+
+
 def create_image(
     owner,
     filename: str,

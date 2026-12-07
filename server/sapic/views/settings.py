@@ -116,6 +116,7 @@ EDITABLE_KEYS = sorted(
         "smtp",
         "demo_rotate_password",
         "label_backend_map",
+        "label_upload_quota_map",
         "upload_backend_id",
         "upload_fetch_proxy_labels",
     }
@@ -225,6 +226,53 @@ def _clean_label_backend_map(value) -> dict:
     return cleaned
 
 
+#: 标签封顶规则条数上限，与标签分流一致。
+MAX_LABEL_QUOTA_RULES = 64
+
+
+def _clean_label_upload_quota_map(value) -> dict:
+    """Validate the ``tag -> {bytes, count}`` upload cap table.
+
+    ``bytes``/``count`` are each either ``None`` (that dimension is uncapped)
+    or a positive integer; a rule with both unset is dropped. The label syntax
+    reuses :func:`normalize_labels`, so it matches user tags everywhere else.
+    """
+    if not isinstance(value, dict):
+        raise ApiError("label_upload_quota_map must be an object", ErrorCode.PARAM_ERROR)
+    if len(value) > MAX_LABEL_QUOTA_RULES:
+        raise ApiError("too many label quota rules", ErrorCode.PARAM_ERROR)
+    cleaned = {}
+    for raw_label, spec in value.items():
+        if not isinstance(raw_label, str):
+            raise ApiError("invalid label", ErrorCode.PARAM_ERROR)
+        label = normalize_labels([raw_label])[0]
+        if label in cleaned:
+            raise ApiError("duplicate label: %s" % label, ErrorCode.PARAM_ERROR)
+        if not isinstance(spec, dict):
+            raise ApiError("label quota must be an object", ErrorCode.PARAM_ERROR)
+        unknown = set(spec) - {"bytes", "count"}
+        if unknown:
+            raise ApiError(
+                "unknown quota field: %s" % sorted(unknown)[0], ErrorCode.PARAM_ERROR
+            )
+        entry = {}
+        for field_name in ("bytes", "count"):
+            raw = spec.get(field_name)
+            if raw is None or raw == "":
+                entry[field_name] = None
+                continue
+            if isinstance(raw, bool) or not isinstance(raw, int) or raw <= 0:
+                raise ApiError(
+                    "invalid quota %s: %s" % (field_name, label), ErrorCode.PARAM_ERROR
+                )
+            entry[field_name] = raw
+        if entry.get("bytes") is None and entry.get("count") is None:
+            #: 两个维度都空等于没有这条规则，直接丢弃。
+            continue
+        cleaned[label] = entry
+    return cleaned
+
+
 def _clean_upload_backend_id(value):
     """Validate the single fallback backend; ``None`` clears the setting."""
     if value is None or value == "":
@@ -251,6 +299,9 @@ def _clean(key: str, value):
     if key == "upload_fetch_proxy_labels":
         #: 空列表表示回到「只有管理员可用」；标签写法与用户标签共用一套规则。
         return normalize_labels(value)
+
+    if key == "label_upload_quota_map":
+        return _clean_label_upload_quota_map(value)
 
     if key == "upload_backend_id":
         return _clean_upload_backend_id(value)

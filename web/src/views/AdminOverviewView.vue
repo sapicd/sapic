@@ -1,7 +1,8 @@
 <script setup>
-import { onMounted, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 
 import { api, errorMessage } from '@/api/client'
+import BarChart from '@/components/BarChart.vue'
 import { t } from '@/i18n'
 
 const data = ref(null)
@@ -30,6 +31,59 @@ function fmtBytes(bytes) {
   }
   return `${v.toFixed(i ? 1 : 0)} ${units[i]}`
 }
+
+//: ``day`` 是 UTC 零点时间戳（秒），这里转成用户本地时区的月-日标签。
+function fmtDay(ts) {
+  const date = new Date(Number(ts) * 1000)
+  const month = String(date.getMonth() + 1).padStart(2, '0')
+  const day = String(date.getDate()).padStart(2, '0')
+  return `${month}-${day}`
+}
+
+const trend = computed(() => data.value?.metrics?.trend || { days: 0, uploads: [], proxied: [] })
+
+//: 柱状图按天排列，日期标签稀疏显示以免 30 个刻度挤成一团。
+function sparseLabels(entries) {
+  const total = entries.length
+  const step = Math.max(1, Math.ceil(total / 8))
+  return entries.map((entry, index) =>
+    index === 0 || index === total - 1 || index % step === 0 ? fmtDay(entry.day) : '',
+  )
+}
+
+const uploadTrend = computed(() => {
+  const uploads = trend.value.uploads || []
+  const labels = sparseLabels(uploads)
+  return uploads.map((entry, index) => ({
+    value: entry.count,
+    hint: `${fmtDay(entry.day)} · ${t('adminOverview.trendBarCount', { n: entry.count })} · ${fmtBytes(entry.bytes)}`,
+    label: labels[index],
+  }))
+})
+
+const proxiedTrend = computed(() => {
+  const proxied = trend.value.proxied || []
+  const labels = sparseLabels(proxied)
+  return proxied.map((entry, index) => ({
+    value: entry.bytes,
+    hint: `${fmtDay(entry.day)} · ${fmtBytes(entry.bytes)}`,
+    label: labels[index],
+  }))
+})
+
+const uploadsTotal = computed(() =>
+  (trend.value.uploads || []).reduce((sum, entry) => sum + Number(entry.count || 0), 0),
+)
+const uploadsBytes = computed(() =>
+  (trend.value.uploads || []).reduce((sum, entry) => sum + Number(entry.bytes || 0), 0),
+)
+const proxiedTotal = computed(() =>
+  (trend.value.proxied || []).reduce((sum, entry) => sum + Number(entry.bytes || 0), 0),
+)
+const proxiedToday = computed(() => {
+  const proxied = trend.value.proxied || []
+  return proxied.length ? Number(proxied[proxied.length - 1].bytes || 0) : 0
+})
 
 onMounted(load)
 </script>
@@ -153,6 +207,30 @@ onMounted(load)
         </el-row>
       </el-card>
 
+      <!-- 上传趋势 -->
+      <el-card class="section-card">
+        <template #header>
+          <span class="section-title">{{ t('adminOverview.uploadTrend') }}</span>
+        </template>
+        <BarChart :items="uploadTrend" :height="140" />
+        <div class="trend-summary">
+          {{ t('adminOverview.uploadTrendSub', { n: trend.days, count: uploadsTotal, bytes: fmtBytes(uploadsBytes) }) }}
+        </div>
+      </el-card>
+
+      <!-- 转发流量 -->
+      <el-card class="section-card">
+        <template #header>
+          <span class="section-title">{{ t('adminOverview.proxiedTrend') }}</span>
+        </template>
+        <BarChart :items="proxiedTrend" :height="140" />
+        <div class="trend-summary">
+          {{ t('adminOverview.proxiedTrendSub', { n: trend.days, bytes: fmtBytes(proxiedTotal) }) }}
+          · {{ t('adminOverview.proxiedToday', { bytes: fmtBytes(proxiedToday) }) }}
+        </div>
+        <p class="trend-note">{{ t('adminOverview.proxiedTrendHint') }}</p>
+      </el-card>
+
       <!-- 系统信息 -->
       <el-card class="section-card">
         <template #header>
@@ -249,6 +327,18 @@ onMounted(load)
 
 .metric-card__sub {
   margin-top: 2px;
+  font-size: 11px;
+  color: var(--el-text-color-secondary);
+}
+
+.trend-summary {
+  margin-top: 8px;
+  font-size: 12px;
+  color: var(--el-text-color-regular);
+}
+
+.trend-note {
+  margin: 4px 0 0;
   font-size: 11px;
   color: var(--el-text-color-secondary);
 }

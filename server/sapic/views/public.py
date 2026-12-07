@@ -50,6 +50,7 @@ from ..libs.images import (
     open_remote,
 )
 from ..libs.settings import LINK_MODE_RAW_PROXY, link_mode
+from ..libs.stats import bump_proxied
 from ..libs.storage import (
     backend_row,
     local_path,
@@ -147,6 +148,40 @@ def _as_download(response):
 
 def _served(response, svg: bool):
     return _as_download(response) if svg else response
+
+
+def _metered(response):
+    """Count body bytes sapic actually relays to the client.
+
+    Only 2xx bodies are counted: a 302 redirect hands the bytes to the browser
+    (or storage/CDN) directly, and a 304 not-modified sends nothing. The count
+    is recorded when the body finishes streaming (or the client disconnects),
+    which is accurate for range requests and partial transfers alike. Wrapping
+    the body disables the ``sendfile`` fast path for local files, the price of
+    an accurate count rather than a file-size estimate.
+    """
+    if response is None or response.status_code // 100 != 2:
+        return response
+    body = response.response
+    if body is None:
+        return response
+    try:
+        iterable = iter(body)
+    except TypeError:
+        return response
+
+    def counted():
+        total = 0
+        try:
+            for chunk in iterable:
+                total += len(chunk)
+                yield chunk
+        finally:
+            if total:
+                bump_proxied(total)
+
+    response.response = counted()
+    return response
 
 
 def _body(response):
@@ -256,8 +291,8 @@ def _serve_target(target: dict, row, svg: bool, public: bool, protected: bool):
         path = target.get("path") or ""
         if not path or not Path(path).is_file():
             return None
-        return _cached(
-            _served(send_file(path, conditional=True), svg), public, protected
+        return _metered(
+            _cached(_served(send_file(path, conditional=True), svg), public, protected)
         )
     if kind == "redirect":
         return _redirect(target["url"])
@@ -267,8 +302,10 @@ def _serve_target(target: dict, row, svg: bool, public: bool, protected: bool):
             return None
         #: relay 响应不能标记 immutable：link_mode 切换会改变同一 URL 的响应类型
         #:（200 代理 → 302 跳转），max_age 缩短为 1 小时让变更尽快生效。
-        return _cached(_served(response, svg), public=False,
-                       protected=protected, immutable=False, max_age=3600)
+        return _metered(
+            _cached(_served(response, svg), public=False,
+                    protected=protected, immutable=False, max_age=3600)
+        )
     return None
 
 
@@ -322,13 +359,15 @@ def image(sha: str):
         if redirect:
             return _redirect(row.source_url)
         #: 源站字节没人校验过，只按图片/视频类型转发（见 ``_media_type``）。
-        return _cached(
-            _served(
-                _proxy(row.source_url, row.mime, media_only=True), svg
-            ),
-            public=False,
-            protected=protected,
-            immutable=False, max_age=3600,
+        return _metered(
+            _cached(
+                _served(
+                    _proxy(row.source_url, row.mime, media_only=True), svg
+                ),
+                public=False,
+                protected=protected,
+                immutable=False, max_age=3600,
+            )
         )
 
     cache_key = RAW_KEY % (sha, 1 if thumb else 0)

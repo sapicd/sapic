@@ -16,6 +16,7 @@ from ..libs.auth import (
 from ..libs.images import (
     anonymous_upload_allowed,
     check_upload_limits,
+    check_upload_quota,
     create_image,
     download_image,
     fetch_limit_mb,
@@ -74,6 +75,7 @@ def upload():
     if not stream:
         raise ApiError("empty file", ErrorCode.PARAM_ERROR)
     check_upload_limits(filename, len(stream))
+    check_upload_quota(user, len(stream))
 
     album = None
     album_id = request.form.get("album_id")

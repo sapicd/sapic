@@ -14,13 +14,17 @@ from ..libs.auth import admin_required
 from ..libs.cache import get_cache
 from ..libs.scheduler import external_leader
 from ..libs.settings import get_setting, link_mode
-from ..models import Album, ApiToken, Image, StorageBackend, User
+from ..libs.stats import DAY, day_start, flush
+from ..models import Album, ApiToken, DailyStat, Image, StorageBackend, User
 from ..models.image import STATUS_ENABLED
 from ..models.user import STATUS_NORMAL, STATUS_PENDING
 from ..utils.web import get_client_ip, ok
 from ..version import __version__
 
 bp = Blueprint("overview", __name__)
+
+#: Number of trailing days the upload/proxy trend covers.
+TREND_DAYS = 30
 
 
 def _count_users(status: int | None = None) -> int:
@@ -41,6 +45,48 @@ def _sum_sizes(model, status_filter=None):
         expr = expr.where(status_filter)
     result = expr.scalar()
     return int(result) if result else 0
+
+
+def _trend_buckets(days: int):
+    """Return ``(start_ts, [day_ts, ...])`` for the trailing ``days`` days."""
+    end = day_start(int(time.time()))
+    start = end - (days - 1) * DAY
+    return start, [start + i * DAY for i in range(days)]
+
+
+def _upload_trend(days: int):
+    """Daily count/bytes of currently-live images, bucketed by ``created_at``.
+
+    Aggregation happens in Python so we avoid dialect-specific ``strftime`` in
+    the GROUP BY; the admin dashboard is low-traffic and this keeps the query
+    portable across sqlite/mysql/postgres.
+    """
+    start, days_list = _trend_buckets(days)
+    buckets = {day: [0, 0] for day in days_list}
+    rows = (
+        Image.select(Image.created_at, Image.size)
+        .where(Image.status == STATUS_ENABLED, Image.created_at >= start)
+    )
+    for row in rows:
+        bucket = buckets.get(day_start(row.created_at))
+        if bucket is not None:
+            bucket[0] += 1
+            bucket[1] += int(row.size or 0)
+    return [
+        {"day": day, "count": buckets[day][0], "bytes": buckets[day][1]}
+        for day in days_list
+    ]
+
+
+def _proxied_trend(days: int):
+    """Daily bytes relayed through sapic's ``/raw``, flush-before-read."""
+    flush()
+    start, days_list = _trend_buckets(days)
+    by_day = {
+        row.day: int(row.proxied_bytes)
+        for row in DailyStat.select().where(DailyStat.day >= start)
+    }
+    return [{"day": day, "bytes": by_day.get(day, 0)} for day in days_list]
 
 
 @bp.get("/overview")
@@ -84,6 +130,11 @@ def get_overview():
                     .count(),
                 },
                 "tokens": {"total": ApiToken.select().count()},
+                "trend": {
+                    "days": TREND_DAYS,
+                    "uploads": _upload_trend(TREND_DAYS),
+                    "proxied": _proxied_trend(TREND_DAYS),
+                },
             },
             "system": {
                 "version": __version__,

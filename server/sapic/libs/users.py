@@ -610,6 +610,9 @@ def serialize_user(user: User, include_private: bool = False) -> dict:
         data["status_reason"] = user.status_reason or ""
         #: 前端据此把「修改密码」换成「设置密码」、解绑时决定要不要问密码。
         data["password_set"] = bool(user.password_set)
+        #: 管理员设置的上传封顶；null 表示该维度不限。
+        data["upload_quota_bytes"] = user.upload_quota_bytes
+        data["upload_quota_count"] = user.upload_quota_count
     return data
 
 

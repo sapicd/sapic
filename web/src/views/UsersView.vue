@@ -4,7 +4,7 @@ import { computed, onMounted, ref } from 'vue'
 import { api, errorMessage } from '@/api/client'
 import { t } from '@/i18n'
 import { useSessionStore } from '@/stores/session'
-import { formatTime } from '@/utils/format'
+import { bytesToGb, formatSize, formatTime, gbToBytes } from '@/utils/format'
 
 //: 状态与筛选项都随语言切换，所以用 computed 而不是模块级常量。
 const STATUS_META = computed(() => ({
@@ -49,6 +49,13 @@ const labelTargets = ref([])
 const labelMode = ref('add')
 const labelDraft = ref([])
 const labelSaving = ref(false)
+
+//: 上传封顶弹窗：单用户打开时预填当前值；批量设置同一上限，留空表示不限。
+const quotaDialog = ref(false)
+const quotaTargets = ref([])
+const quotaBytes = ref('')
+const quotaCount = ref('')
+const quotaSaving = ref(false)
 
 const pendingHint = computed(() => counts.value.pending > 0 && counts.value.pending)
 
@@ -260,6 +267,7 @@ async function batchRemove() {
 function onBatchCommand(command) {
   const actions = {
     labels: () => openLabels(selected.value),
+    quota: () => openQuota(selected.value),
     approve: batchApprove,
     reject: batchReject,
     disable: batchDisable,
@@ -303,6 +311,57 @@ async function confirmLabels() {
   } finally {
     labelSaving.value = false
   }
+}
+
+function openQuota(rows) {
+  if (!rows.length) return
+  quotaTargets.value = rows
+  //: 单个用户预填当前值；批量打开时留空，由管理员统一填写。
+  quotaBytes.value = rows.length === 1
+    ? String(bytesToGb(rows[0].upload_quota_bytes))
+    : ''
+  quotaCount.value = rows.length === 1 && rows[0].upload_quota_count
+    ? String(rows[0].upload_quota_count)
+    : ''
+  quotaDialog.value = true
+}
+
+async function confirmQuota() {
+  const ids = quotaTargets.value.map((row) => row.id)
+  if (!ids.length) return
+  const bytes = String(quotaBytes.value).trim()
+  const count = String(quotaCount.value).trim()
+  const payload = {
+    upload_quota_bytes: gbToBytes(bytes),
+    upload_quota_count: count === '' ? null : Number(count),
+  }
+  quotaSaving.value = true
+  let success = 0
+  for (const user of quotaTargets.value) {
+    try {
+      const data = await api.patch(`/users/${user.id}`, { json: payload })
+      Object.assign(user, data?.user || {})
+      success++
+    } catch (error) {
+      ElMessage.error(errorMessage(error, t('users.quotaSaveFailed')))
+    }
+  }
+  quotaDialog.value = false
+  quotaSaving.value = false
+  if (success) {
+    ElMessage.success(t('users.quotaSaved', { n: success }))
+  }
+}
+
+//: 表格里的封顶摘要：字节用可读大小，张数带单位，未设显示 -。
+function quotaText(row) {
+  const bytes = row.upload_quota_bytes
+  const count = row.upload_quota_count
+  if (!bytes && !count) return '-'
+  const parts = []
+  if (bytes) parts.push(formatSize(bytes))
+  if (count) parts.push(t('users.quotaCountUnit', { n: count }))
+  return parts.join(' / ')
 }
 
 function search() {
@@ -370,6 +429,7 @@ onMounted(() => loadUsers(1))
               <template #dropdown>
                 <el-dropdown-menu>
                   <el-dropdown-item command="labels">{{ t('users.batchLabels') }}</el-dropdown-item>
+                  <el-dropdown-item command="quota">{{ t('users.batchQuota') }}</el-dropdown-item>
                   <el-dropdown-item v-if="hasPending" command="approve" divided>
                     {{ t('users.batchApprove') }}
                   </el-dropdown-item>
@@ -463,6 +523,11 @@ onMounted(() => loadUsers(1))
         <el-table-column :label="t('users.columnRegisteredAt')" width="162">
           <template #default="{ row }">{{ formatTime(row.created_at) }}</template>
         </el-table-column>
+        <el-table-column :label="t('users.columnQuota')" min-width="120">
+          <template #default="{ row }">
+            <span :title="t('users.quotaTitle')">{{ quotaText(row) }}</span>
+          </template>
+        </el-table-column>
         <template #empty>
           <el-empty :description="t('users.empty')" :image-size="60" />
         </template>
@@ -528,6 +593,36 @@ onMounted(() => loadUsers(1))
       <template #footer>
         <el-button @click="labelDialog = false">{{ t('common.cancel') }}</el-button>
         <el-button type="primary" :loading="labelSaving" @click="confirmLabels">
+          {{ t('common.save') }}
+        </el-button>
+      </template>
+    </el-dialog>
+
+    <el-dialog v-model="quotaDialog" :title="t('users.quotaDialogTitle')" width="460px">
+      <p class="hint">{{ t('users.quotaSelected', { n: quotaTargets.length }) }}</p>
+      <el-form label-position="top">
+        <el-form-item :label="t('users.quotaBytes')">
+          <el-input
+            v-model="quotaBytes"
+            type="number"
+            min="0"
+            step="any"
+            :placeholder="t('users.quotaBytesPlaceholder')"
+          />
+        </el-form-item>
+        <el-form-item :label="t('users.quotaCount')">
+          <el-input
+            v-model="quotaCount"
+            type="number"
+            min="1"
+            :placeholder="t('users.quotaCountPlaceholder')"
+          />
+        </el-form-item>
+      </el-form>
+      <p class="hint">{{ t('users.quotaHint') }}</p>
+      <template #footer>
+        <el-button @click="quotaDialog = false">{{ t('common.cancel') }}</el-button>
+        <el-button type="primary" :loading="quotaSaving" @click="confirmQuota">
           {{ t('common.save') }}
         </el-button>
       </template>

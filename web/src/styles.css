@@ -1174,6 +1174,41 @@ a {
   }
 }
 
+/*: 瀑布流视图：CSS columns 让卡片按自然高度分列，顺序先竖后横。 */
+.image-grid.image-grid--masonry {
+  display: block;
+  column-count: 4;
+  column-gap: 18px;
+}
+
+.image-grid.image-grid--masonry .image-card {
+  break-inside: avoid;
+  margin-bottom: 18px;
+}
+
+@media (max-width: 1200px) {
+  .image-grid.image-grid--masonry {
+    column-count: 3;
+  }
+}
+
+@media (max-width: 768px) {
+  .image-grid.image-grid--masonry {
+    column-count: 2;
+    column-gap: 12px;
+  }
+  .image-grid.image-grid--masonry .image-card {
+    margin-bottom: 12px;
+  }
+}
+
+@media (max-width: 480px) {
+  .image-grid.image-grid--masonry {
+    column-count: 1;
+    column-gap: 10px;
+  }
+}
+
 .image-card {
   position: relative;
   overflow: hidden;

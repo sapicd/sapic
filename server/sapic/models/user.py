@@ -5,6 +5,7 @@ from __future__ import annotations
 
 from peewee import (
     AutoField,
+    BigIntegerField,
     BooleanField,
     CharField,
     ForeignKeyField,
@@ -37,6 +38,11 @@ class User(BaseModel):
     status_reason = CharField(max_length=200, null=True)
     labels = JSONTextField(null=True)
     email_verified = BooleanField(default=False)
+    #: Cumulative upload caps set by an admin; ``NULL`` means no cap. Counted
+    #: against the account's live images (``status=enabled``, not expired), so
+    #: deleting images or letting them expire frees the budget again.
+    upload_quota_bytes = BigIntegerField(null=True)
+    upload_quota_count = IntegerField(null=True)
     #: Incremented to revoke all existing cookie sessions for this user.
     session_version = IntegerField(default=0)
     #: Filled by the built-in OIDC hook (or any auth provider).

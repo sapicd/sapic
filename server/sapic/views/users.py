@@ -204,6 +204,22 @@ def update_user(user_id: int):
         user.labels = normalize_labels(data.get("labels"))
         fields.append(User.labels)
 
+    #: 上传封顶：null 清除上限（不限），正整数才生效；bool 是 int 子类，先排除。
+    for key, field in (
+        ("upload_quota_bytes", User.upload_quota_bytes),
+        ("upload_quota_count", User.upload_quota_count),
+    ):
+        if key not in data:
+            continue
+        value = data.get(key)
+        if value is None:
+            setattr(user, key, None)
+        else:
+            if isinstance(value, bool) or not isinstance(value, int) or value <= 0:
+                raise ApiError("invalid %s" % key, ErrorCode.PARAM_ERROR)
+            setattr(user, key, value)
+        fields.append(field)
+
     if not fields:
         raise ApiError("nothing to update", ErrorCode.PARAM_ERROR)
 

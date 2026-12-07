@@ -7,6 +7,7 @@ class reference, and ``db.create_tables`` sorts dependencies.
 
 from .album import Album
 from .base import BaseModel, JSONTextField, now
+from .daily import DailyStat
 from .image import Image
 from .setting import Setting
 from .share import AlbumShare
@@ -24,6 +25,7 @@ ALL_MODELS = [
     ApiToken,
     AlbumShare,
     Setting,
+    DailyStat,
 ]
 
 __all__ = [
@@ -32,6 +34,7 @@ __all__ = [
     "AlbumShare",
     "ApiToken",
     "BaseModel",
+    "DailyStat",
     "Image",
     "JSONTextField",
     "Setting",

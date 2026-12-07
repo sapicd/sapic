@@ -5,6 +5,7 @@ import { api, errorMessage } from '@/api/client'
 import HookSlot from '@/components/hook/HookSlot.vue'
 import { t, locale } from '@/i18n'
 import { useSiteStore } from '@/stores/site'
+import { bytesToGb, gbToBytes } from '@/utils/format'
 
 const site = useSiteStore()
 
@@ -63,6 +64,44 @@ function removeLabelBackendRow(index) {
   labelBackendRows.value.splice(index, 1)
 }
 
+//: 按标签封顶同样按行编辑，提交时折回后台要求的 { tag: { bytes, count } } 对象；
+//: 任一维度留空即视为不限（提交时转 null），两维都空等于删掉这条规则。
+const labelQuotaRows = ref([])
+
+function syncLabelQuotaRows() {
+  const map = form.value.label_upload_quota_map || {}
+  labelQuotaRows.value = Object.entries(map).map(([tag, spec]) => ({
+    tag,
+    bytes: bytesToGb(spec && spec.bytes),
+    count: spec && spec.count ? String(spec.count) : '',
+  }))
+}
+
+function labelQuotaMap() {
+  const map = {}
+  labelQuotaRows.value.forEach((row) => {
+    const tag = String(row.tag || '').trim().toLowerCase()
+    if (!tag) return
+    const bytes = String(row.bytes || '').trim()
+    const count = String(row.count || '').trim()
+    const spec = {
+      bytes: gbToBytes(bytes),
+      count: count === '' ? null : Number(count),
+    }
+    if (spec.bytes === null && spec.count === null) return
+    map[tag] = spec
+  })
+  return map
+}
+
+function addLabelQuotaRow() {
+  labelQuotaRows.value.push({ tag: '', bytes: '', count: '' })
+}
+
+function removeLabelQuotaRow(index) {
+  labelQuotaRows.value.splice(index, 1)
+}
+
 //: 选项指向后端实例，显示实例名称；同一驱动能建多个实例，驱动标题无法区分。
 function backendLabel(item) {
   return item.name + (item.enabled ? '' : ` (${t('adminSite.labelBackendDisabled')})`)
@@ -99,6 +138,7 @@ async function loadSettings() {
     }
     editable.value = data?.editable || []
     syncLabelBackendRows()
+    syncLabelQuotaRows()
   } catch (error) {
     ElMessage.error(errorMessage(error, t('adminSite.loadFailed')))
   } finally {
@@ -114,11 +154,15 @@ async function saveSettings() {
   if (editable.value.includes('label_backend_map')) {
     payload.label_backend_map = labelBackendMap()
   }
+  if (editable.value.includes('label_upload_quota_map')) {
+    payload.label_upload_quota_map = labelQuotaMap()
+  }
   saving.value = true
   try {
     const data = await api.put('/settings', { json: payload })
     form.value = data?.items || form.value
     syncLabelBackendRows()
+    syncLabelQuotaRows()
     await site.load()
     ElMessage.success(t('adminSite.saved'))
   } catch (error) {
@@ -365,6 +409,56 @@ onUnmounted(() => window.removeEventListener('hashchange', onHashChange))
                   {{ t('adminSite.labelBackendAdd') }}
                 </el-button>
                 <span class="form-suffix">{{ t('adminSite.labelBackendHint') }}</span>
+              </div>
+            </el-form-item>
+            <el-form-item :label="t('adminSite.labelUploadQuota')">
+              <div style="width: 100%">
+                <div
+                  v-for="(row, index) in labelQuotaRows"
+                  :key="index"
+                  style="display: flex; gap: 8px; align-items: center; margin-bottom: 8px"
+                >
+                  <el-select
+                    v-model="row.tag"
+                    filterable
+                    allow-create
+                    default-first-option
+                    :placeholder="t('adminSite.labelBackendTagPlaceholder')"
+                    style="flex: 1.2"
+                  >
+                    <el-option
+                      v-for="label in labelOptions"
+                      :key="label"
+                      :value="label"
+                      :label="label"
+                    />
+                  </el-select>
+                  <el-input
+                    v-model="row.bytes"
+                    type="number"
+                    min="0"
+                    step="any"
+                    :placeholder="t('adminSite.labelQuotaBytesPlaceholder')"
+                    style="flex: 1"
+                  />
+                  <el-input
+                    v-model="row.count"
+                    type="number"
+                    min="1"
+                    :placeholder="t('adminSite.labelQuotaCountPlaceholder')"
+                    style="flex: 1"
+                  />
+                  <el-button @click="removeLabelQuotaRow(index)">
+                    {{ t('common.remove') }}
+                  </el-button>
+                </div>
+                <div v-if="!labelQuotaRows.length" class="form-suffix">
+                  {{ t('adminSite.labelQuotaEmpty') }}
+                </div>
+                <el-button @click="addLabelQuotaRow">
+                  {{ t('adminSite.labelQuotaAdd') }}
+                </el-button>
+                <span class="form-suffix">{{ t('adminSite.labelQuotaHint') }}</span>
               </div>
             </el-form-item>
             <el-form-item :label="t('adminSite.linkMode')">

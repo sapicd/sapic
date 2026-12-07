@@ -15,6 +15,7 @@ import logging
 from time import sleep
 
 from peewee import (
+    BigIntegerField,
     BooleanField,
     CharField,
     IntegrityError,
@@ -27,6 +28,7 @@ from ..basis.db import db
 from ..models import (
     ALL_MODELS,
     Album,
+    DailyStat,
     Image,
     Setting,
     StorageBackend,
@@ -490,6 +492,28 @@ def _v022_drop_foreign_keys() -> None:
             pass
 
 
+def _v024_daily_stats() -> None:
+    """Create the per-day counters for the admin dashboard."""
+    db.create_tables([DailyStat], safe=True)
+
+
+def _v025_user_upload_quota() -> None:
+    """Add per-user cumulative upload caps (bytes and count, ``NULL`` = no cap)."""
+    columns = {column.name for column in db.get_columns("users")}
+    migrator = SchemaMigrator.from_database(db)
+    operations = []
+    if "upload_quota_bytes" not in columns:
+        operations.append(
+            migrator.add_column("users", "upload_quota_bytes", BigIntegerField(null=True))
+        )
+    if "upload_quota_count" not in columns:
+        operations.append(
+            migrator.add_column("users", "upload_quota_count", IntegerField(null=True))
+        )
+    if operations:
+        migrate(*operations)
+
+
 def _v023_single_backend() -> None:
     """Collapse the per-image replica table into columns on ``images``.
 
@@ -605,6 +629,8 @@ MIGRATIONS = [
     (21, "demo_purge_split", _v021_demo_purge_split),
     (22, "drop_foreign_keys", _v022_drop_foreign_keys),
     (23, "single_backend", _v023_single_backend),
+    (24, "daily_stats", _v024_daily_stats),
+    (25, "user_upload_quota", _v025_user_upload_quota),
 ]
 
 

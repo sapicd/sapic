@@ -40,6 +40,18 @@ const importText = ref('')
 const importAlbum = ref(null)
 const importing = ref(false)
 
+//: 图片列表视图模式：grid 五列网格 / masonry 瀑布流，偏好记在本地。
+const viewMode = ref(
+  localStorage.getItem('images.viewMode') === 'masonry' ? 'masonry' : 'grid',
+)
+watch(viewMode, (value) => localStorage.setItem('images.viewMode', value))
+
+const gridClass = computed(() =>
+  viewMode.value === 'masonry'
+    ? 'image-grid image-grid--masonry'
+    : 'image-grid image-grid--five',
+)
+
 const uploadableAlbums = computed(() =>
   albums.value.filter((album) => album.permission !== 'read'),
 )
@@ -398,6 +410,15 @@ function absolute(url) {
   return new URL(url, window.location.origin).toString()
 }
 
+//: 瀑布流下按图片自然宽高比撑占位，避免加载时卡片跳动；无宽高时退回 4:3。
+function mediaStyle(item) {
+  if (viewMode.value !== 'masonry') return {}
+  const width = Number(item.width)
+  const height = Number(item.height)
+  if (width > 0 && height > 0) return { aspectRatio: `${width} / ${height}` }
+  return {}
+}
+
 onMounted(async () => {
   window.addEventListener('keydown', onKeydown)
   albumId.value = albumFromQuery()
@@ -482,6 +503,14 @@ onBeforeUnmount(() => {
       >
         {{ scopeAll ? t('images.showMine') : t('images.showAll') }}
       </el-button>
+      <el-radio-group v-model="viewMode" size="small" class="toolbar__view">
+        <el-radio-button value="grid" :title="t('images.viewGrid')">
+          <el-icon><Grid /></el-icon>
+        </el-radio-button>
+        <el-radio-button value="masonry" :title="t('images.viewMasonry')">
+          <el-icon><Menu /></el-icon>
+        </el-radio-button>
+      </el-radio-group>
     </div>
 
     <div v-if="batchMode" class="bulk-bar">
@@ -549,7 +578,7 @@ onBeforeUnmount(() => {
       </el-button>
     </div>
 
-    <div v-if="loading && !items.length" class="image-grid image-grid--five">
+    <div v-if="loading && !items.length" :class="gridClass">
       <div v-for="n in 15" :key="n" class="image-skeleton">
         <el-skeleton animated>
           <template #template>
@@ -575,7 +604,7 @@ onBeforeUnmount(() => {
       </el-button>
     </el-empty>
 
-    <div v-else class="image-grid image-grid--five">
+    <div v-else :class="gridClass">
       <div
         v-for="item in items"
         :key="item.sha"
@@ -589,7 +618,7 @@ onBeforeUnmount(() => {
           @change="toggleSelect(item)"
           @click.stop
         />
-        <div class="image-card__media" @click="handleCardClick(item)">
+        <div class="image-card__media" :style="mediaStyle(item)" @click="handleCardClick(item)">
           <video
             v-if="item.is_video"
             :src="item.thumb || item.src"

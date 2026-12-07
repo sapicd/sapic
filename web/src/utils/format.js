@@ -26,6 +26,21 @@ export function formatSize(bytes) {
   return `${(number / 1024 / 1024).toFixed(1)} MB`
 }
 
+const GIB = 1024 ** 3
+
+//: 封顶容量在界面上以 GB 输入，后端落盘与对比都是字节，这里做双向换算。
+export function gbToBytes(value) {
+  const gb = Number(value)
+  if (!Number.isFinite(gb) || gb <= 0) return null
+  return Math.round(gb * GIB)
+}
+
+export function bytesToGb(value) {
+  const bytes = Number(value)
+  if (!bytes) return ''
+  return Number((bytes / GIB).toFixed(6))
+}
+
 export function absoluteUrl(url) {
   if (!url) return ''
   return new URL(url, window.location.origin).toString()
