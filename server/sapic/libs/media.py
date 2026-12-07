@@ -5,7 +5,7 @@ Header-level media helpers: intrinsic size and metadata stripping.
 
 Both features are deliberately dependency free — only container headers are
 read, so an upload never pays for a full decode and Pillow is only needed by the
-``pic2webp`` hook, never here. Anything unparsable returns
+``imgproc`` hook, never here. Anything unparsable returns
 ``None`` / the original bytes instead of raising: media handling must never
 be the reason an upload fails.
 """

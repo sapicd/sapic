@@ -33,6 +33,7 @@ from ..libs.mail import mail_ready, send_mail
 from ..libs.settings import get_setting
 from ..libs.storage import hook_config
 from ..libs.user_settings import get_user_settings, set_user_settings
+from ..libs.images import download_image
 from ..libs.users import (
     UPLOAD_BLOCKED_STATUSES,
     authenticate,
@@ -576,14 +577,27 @@ def confirm_email():
 @bp.post("/auth/avatar")
 @login_required
 def upload_avatar():
-    """Store a cropped avatar in the user's default album."""
+    """Store a cropped avatar (file or URL) in the user's default album."""
     #: 头像也会落到默认相册，对待审核/拒绝/禁用账号与图床上传同一口径。
     if g.user.status in UPLOAD_BLOCKED_STATUSES:
         raise ApiError("account cannot upload", ErrorCode.FORBIDDEN, 403)
     file = request.files.get("file")
-    if file is None or not file.filename:
-        raise ApiError("file is required", ErrorCode.PARAM_ERROR)
-    stream = file.stream.read()
+    if file is not None and not file.filename:
+        file = None
+    remote_url = (request.form.get("url") or "").strip()
+    if file is None and not remote_url:
+        raise ApiError("file or url is required", ErrorCode.PARAM_ERROR)
+
+    if file is not None:
+        filename = file.filename
+        mime = file.mimetype or ""
+        stream = file.stream.read()
+    else:
+        #: URL 头像：由服务端下载，按头像大小上限抓取（无代理，用户自选的 URL）。
+        stream, filename, mime = download_image(
+            remote_url, AVATAR_MAX_BYTES, allow_proxy=False
+        )
+
     if not stream:
         raise ApiError("empty file", ErrorCode.PARAM_ERROR)
     if len(stream) > AVATAR_MAX_BYTES:
@@ -591,7 +605,7 @@ def upload_avatar():
             "avatar must be smaller than 2 MB", ErrorCode.PAYLOAD_TOO_LARGE, 413
         )
 
-    user = update_avatar(g.user, file.filename, stream, file.mimetype or "")
+    user = update_avatar(g.user, filename, stream, mime)
     return ok(
         {"avatar": user.avatar, "user": serialize_user(user, True)}, status=201
     )

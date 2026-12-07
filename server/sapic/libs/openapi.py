@@ -501,11 +501,14 @@ OPERATIONS: dict[str, dict] = {
         "errors": {400: "令牌无效或已过期"},
     },
     "auth.upload_avatar": {
-        "summary": "上传头像（服务端裁剪后写入）",
+        "summary": "上传头像（file 或 url）",
         "tag": "认证",
         "auth": "login",
         "status": 201,
-        "form": _form_body({"file": _FILE}, ("file",)),
+        "description": "`file` 与 `url` 二选一；头像存入默认相册，上限 2 MB。",
+        "form": _form_body(
+            {"file": _FILE, "url": _STRING},
+        ),
         "data": {"type": "object", "properties": {"avatar": _STRING, "user": _ref("User")}},
         "errors": {413: "超过 2 MB"},
     },
@@ -873,7 +876,10 @@ TRANSLATIONS_EN: dict[str, str] = {
     "上一页返回的 `next_cursor`": "The `next_cursor` returned by the previous page",
     "上传": "Upload",
     "上传图片或视频": "Upload an image or a video",
-    "上传头像（服务端裁剪后写入）": "Upload an avatar (cropped server-side)",
+    "上传头像（file 或 url）": "Upload an avatar (file or URL)",
+    "`file` 与 `url` 二选一；头像存入默认相册，上限 2 MB。": (
+        "Either `file` or `url`; avatar is stored in the default album, max 2 MB."
+    ),
     "不是所有者": "Not the owner",
     "不能共享给自己": "You cannot share with yourself",
     "个人偏好": "Personal preferences",

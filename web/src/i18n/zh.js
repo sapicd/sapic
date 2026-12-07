@@ -315,6 +315,11 @@ export default {
     avatarSelectFile: '请选择图片文件',
     avatarSelectFirst: '请先选择图片',
     avatarUploadFailed: '头像上传失败',
+    avatarUrlDirect: '直接上传',
+    avatarUrlLoad: '加载',
+    avatarUrlLoading: '加载中…',
+    avatarUrlPlaceholder: '粘贴图片链接，如 https://...',
+    avatarUrlSource: '从链接',
     bgMobileLabel: '背景图（移动端）',
     bgMobilePlaceholder: '留空沿用 PC 端背景',
     bgOpacity: '背景遮罩',
@@ -1001,12 +1006,16 @@ export default {
       signIn: '通过 OIDC 登录',
       title: 'OIDC 统一登录',
     },
-    pic2webp: {
-      description: '将JPG/PNG图片转为webp格式',
+    imgproc: {
+      description: '图片内置处理器（压缩、转换格式、限制尺寸等）',
       fields: {
-        quality: { hint: '1-100，越大越清晰、体积也越大；默认 75', label: 'WebP 质量' },
+        quality: { hint: '1-100，100=不压缩，数值越小体积越小但越模糊', label: '压缩质量' },
+        to_webp: { hint: '开启后转为 WebP 格式（体积更小）；关闭则保持原始格式', label: '转为 WebP' },
+        resize: { hint: '开启后，超过最大宽高的图片将被等比缩小', label: '限制尺寸' },
+        max_width: { hint: '超过此宽度的图片将被等比缩小', label: '最大宽度 (px)' },
+        max_height: { hint: '超过此高度的图片将被等比缩小', label: '最大高度 (px)' },
       },
-      title: '转 WebP',
+      title: '图片处理',
     },
     sendcloud: {
       description: '使用 SendCloud 发送邮件',

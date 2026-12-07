@@ -51,13 +51,30 @@ def _list_setting(key: str) -> list[str]:
     return [str(item).strip() for item in data if str(item).strip()]
 
 
+def _read_config_value(field: dict, values: dict):
+    """Return the saved value coerced to the declared type, or the default."""
+    key = field["key"]
+    if key in values:
+        try:
+            return _clean_config_value(key, field, values[key])
+        except ApiError:
+            pass  # corrupted value — fall back to default
+    return field.get("default")
+
+
 def _clean_config_value(key: str, field: dict, value):
-    """Coerce one config value to the type declared by the manifest."""
+    """Coerce one config value to the type declared by the manifest.
+
+    Strings stored by older code (or by direct DB writes) are accepted for all
+    types so that the read path can normalise them without losing data.
+    """
     kind = field.get("type")
     if kind == "switch":
-        if not isinstance(value, bool):
-            raise ApiError("%s must be a boolean" % key, ErrorCode.PARAM_ERROR)
-        return value
+        if isinstance(value, bool):
+            return value
+        if isinstance(value, str):
+            return value.strip().lower() in ("true", "1", "yes", "on")
+        raise ApiError("%s must be a boolean" % key, ErrorCode.PARAM_ERROR)
     if kind == "number":
         try:
             return int(value)
@@ -316,7 +333,7 @@ def read_config():
             "fields": fields,
             "actions": manifest["actions"],
             "values": {
-                field["key"]: values.get(field["key"], field.get("default"))
+                field["key"]: _read_config_value(field, values)
                 for field in fields
             },
         }

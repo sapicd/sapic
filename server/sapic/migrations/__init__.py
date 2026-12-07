@@ -568,9 +568,10 @@ def _v023_single_backend() -> None:
             if image_id in seen:
                 continue
             seen.add(image_id)
+            p = db.param
             db.execute_sql(
-                "UPDATE images SET backend_id=%s, object_key=%s, object_url=%s, "
-                "etag=%s, store_state='ok' WHERE id=%s",
+                f"UPDATE images SET backend_id={p}, object_key={p}, object_url={p}, "
+                f"etag={p}, store_state='ok' WHERE id={p}",
                 (backend_id, object_key or "", url, etag, image_id),
             )
 

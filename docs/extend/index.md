@@ -30,7 +30,7 @@ sapic 的插件叫**钩子（hook）**：一个 Python 模块或包，被核心�
 4. **配置**：`hooks_config` 存钩子级配置，字段由 `hook_manifest()` 的 `config_schema` 声明，
    后台钩子页据此渲染表单（`PUT /api/v2/hooks/config/<name>`）。
 5. **调用**：认证/存储/后处理按契约进入热路径；界面块、动作、数据集按前端请求触发。
-   处理器（`upimg_stream_processor`）还会拿到自己的 `config`（如 `pic2webp` 的 `quality`），
+   处理器（`upimg_stream_processor`）还会拿到自己的 `config`（如 `imgproc` 的 `quality`），
    存储驱动则通过 `backend=` 取合并后的配置。审核（`review_image`）**不在请求路径里**，
    由 `flask sa review-pending` 扫描时调用，见[内容审核](moderator.md)。
 
@@ -89,7 +89,7 @@ curl -X POST http://127.0.0.1:9514/api/v2/hooks/reload -H 'X-CSRF-Token: <csrf>'
 | --- | --- | --- |
 | 存储驱动 | `up2local.py`（最简，只写本地文件）→ 再看 `up2github.py`（HTTP API + 配置项 + 加速域名） | `upimg_save` / `upimg_delete` / `upimg_url` |
 | 登录 Provider | `oidc.py`（OIDC） | `oidc_authorize_url` / `oidc_exchange`，登录按钮插槽 |
-| 上传后处理 | `pic2webp.py` | `upimg_stream_processor` 与 processor 配置 |
+| 上传后处理 | `imgproc.py` | `upimg_stream_processor` 与 processor 配置 |
 | 邮件通道 | `sendcloud.py`（HTTP API） | `send_mail` / `mail_ready`，配置完整时接管 SMTP |
 | 内容审核 | 无内置，见[内容审核](moderator.md)的最小实现 | `review_image` 返回值与管理员队列 |
 | 纯界面钩子 | 无内置，看本节 20 行样例 | 节点词表与动作返回值 |

@@ -804,7 +804,7 @@ def process_stream(
     """Run the ``upimg_stream_processor`` hooks on non-video payloads.
 
     Mirrors v1: a successful hook may replace the bytes and the suffix (e.g.
-    ``pic2webp``), so the stored name and the mime follow the payload that is
+    ``imgproc``), so the stored name and the mime follow the payload that is
     actually written. Video payloads are never processed.
     """
     suffix = splitext(filename)[-1].lower()
@@ -812,7 +812,7 @@ def process_stream(
         return stream, filename, mime
 
     processed = stream
-    #: 处理器按钩子各自的配置运行（如 pic2webp 的 quality）。
+    #: 处理器按钩子各自的配置运行（如 imgproc 的 quality）。
     for result in get_hook_manager().call(
         "upimg_stream_processor",
         stream=processed,
@@ -1063,7 +1063,7 @@ def create_image(
     suffix = splitext(filename)[-1].lower()
     if not stream:
         raise ApiError("empty file", ErrorCode.PARAM_ERROR)
-    #: 尺寸取「实际落盘」的字节：pic2webp 之类的处理器可能换掉格式。
+    #: 尺寸取「实际落盘」的字节：imgproc 之类的处理器可能换掉格式。
     dimensions = image_size(stream, suffix)
 
     sha = make_sha(filename)

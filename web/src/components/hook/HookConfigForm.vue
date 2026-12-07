@@ -44,6 +44,14 @@ const canPing = computed(() =>
   (props.config.actions || []).some((action) => action.name === 'ping'),
 )
 
+const visibleFields = computed(() =>
+  props.config.fields.filter((field) => {
+    const dep = field.depends_on
+    if (!dep) return true
+    return form[dep.key] === dep.value
+  }),
+)
+
 async function copyCallback() {
   try {
     await navigator.clipboard.writeText(props.config.callback_url)
@@ -109,6 +117,6 @@ function localized(field) {
       </div>
     </div>
 
-    <NodeRenderer v-for="field in config.fields" :key="field.key" :node="field" />
+    <NodeRenderer v-for="field in visibleFields" :key="field.key" :node="field" />
   </section>
 </template>

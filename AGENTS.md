@@ -496,7 +496,7 @@ ShareX 等的逐项配置见 `docs/usage.md`。**不要再为老客户端补第�
 - 存储 key 固定为 `{用户}/{年}/{月}/{日}/{ASCII 文件名}-{sha 片段}.{ext}`（`libs.images.upload_path_for` +
   `create_image`），后缀保证同名文件不被覆盖；文件名经 `secure_filename` 清洗，主体被整段清空时用
   `{yyyyMMddHHmmss}{6 位随机}` 兜底（不同中文名不会撞成同一个 `image`），删除按 `object_key` 执行。
-- 媒体元数据由 `libs/media.py` 处理，**零依赖**（只读文件头，不引 Pillow；Pillow 只服务于 `pic2webp` 钩子）：
+- 媒体元数据由 `libs/media.py` 处理，**零依赖**（只读文件头，不引 Pillow；Pillow 只服务于 `imgproc` 钩子）：
   `create_image` 在 `process_stream` 之前调 `strip_metadata()`（JPEG 去 APP1 的 EXIF/XMP、PNG 去 `eXIf`
   与 XMP 文本块、WebP 去 `EXIF`/`XMP ` 块并修 RIFF 长度与 VP8X 标志），落盘字节不留拍摄时间/相机/GPS；
   之后对处理过的字节调 `image_size()` 写入 `images.width/height`（外链登记与不可解析载荷为 `NULL`）。

@@ -23,6 +23,12 @@ const offset = reactive({ x: 0, y: 0 })
 const dragging = ref(null)
 const uploading = ref(false)
 
+//: URL 模式
+const mode = ref('file')  // 'file' | 'url'
+const urlInput = ref('')
+const urlLoading = ref(false)
+const urlCrossOrigin = ref(false)  // CORS 阻止时显示直传按钮
+
 const baseScale = computed(() => {
   if (!picture.value) return 1
   return Math.max(
@@ -78,6 +84,72 @@ function onFileChange(event) {
   next.src = imageUrl.value
 }
 
+//: 从 URL 加载图片到裁剪器；跨域图片走 crossorigin 请求。
+async function onLoadUrl() {
+  const url = urlInput.value.trim()
+  if (!url) {
+    ElMessage.warning(t('settings.avatarSelectFirst'))
+    return
+  }
+  urlLoading.value = true
+  urlCrossOrigin.value = false
+
+  const img = new Image()
+  img.crossOrigin = 'anonymous'
+  const loaded = await new Promise((resolve) => {
+    img.onload = () => resolve(true)
+    img.onerror = () => resolve(false)
+    img.src = url
+  })
+
+  if (!loaded) {
+    urlLoading.value = false
+    ElMessage.warning(t('settings.avatarUploadFailed'))
+    return
+  }
+
+  //: 检测跨域是否真的可用（crossOrigin 设置后某些服务器可能不返回 ACAO 头）。
+  try {
+    const canvas = document.createElement('canvas')
+    canvas.width = 1
+    canvas.height = 1
+    const ctx = canvas.getContext('2d')
+    ctx.drawImage(img, 0, 0, 1, 1)
+    canvas.toDataURL()
+  } catch {
+    urlCrossOrigin.value = true
+    urlLoading.value = false
+    return
+  }
+
+  //: 跨域没问题，把图片放入裁剪器。
+  if (imageUrl.value) URL.revokeObjectURL(imageUrl.value)
+  imageUrl.value = url
+  picture.value = img
+  zoom.value = 1
+  offset.x = 0
+  offset.y = 0
+  urlLoading.value = false
+}
+
+//: CORS 阻止裁剪时走直传：把 URL 发给后端，由后端下载后设为头像。
+async function uploadUrlDirect() {
+  const url = urlInput.value.trim()
+  if (!url) return
+  const form = new FormData()
+  form.append('url', url)
+  uploading.value = true
+  try {
+    const data = await api.post('/auth/avatar', { form })
+    emit('uploaded', data)
+    close()
+  } catch (error) {
+    ElMessage.error(errorMessage(error, t('settings.avatarUploadFailed')))
+  } finally {
+    uploading.value = false
+  }
+}
+
 function onPointerDown(event) {
   if (!picture.value) return
   dragging.value = {
@@ -107,6 +179,9 @@ function reset() {
   zoom.value = 1
   offset.x = 0
   offset.y = 0
+  mode.value = 'file'
+  urlInput.value = ''
+  urlCrossOrigin.value = false
 }
 
 function close() {
@@ -166,6 +241,47 @@ async function confirm() {
     @closed="reset"
   >
     <div class="avatar-crop">
+      <!-- 模式切换 -->
+      <div class="avatar-crop__tabs">
+        <button
+          type="button"
+          class="avatar-crop__tab"
+          :class="{ 'is-active': mode === 'file' }"
+          @click="mode = 'file'"
+        >
+          {{ $t('settings.avatarSelect') }}
+        </button>
+        <button
+          type="button"
+          class="avatar-crop__tab"
+          :class="{ 'is-active': mode === 'url' }"
+          @click="mode = 'url'"
+        >
+          {{ $t('settings.avatarUrlSource') }}
+        </button>
+      </div>
+
+      <!-- URL 输入 -->
+      <div v-if="mode === 'url'" class="avatar-crop__url">
+        <el-input
+          v-model="urlInput"
+          size="small"
+          :placeholder="$t('settings.avatarUrlPlaceholder')"
+          :disabled="urlLoading"
+          clearable
+        />
+        <el-button
+          size="small"
+          type="primary"
+          :loading="urlLoading"
+          :disabled="!urlInput.trim()"
+          @click="onLoadUrl"
+        >
+          {{ $t('settings.avatarUrlLoad') }}
+        </el-button>
+      </div>
+
+      <!-- 裁剪区域 -->
       <div
         class="avatar-crop__viewport"
         @pointerdown="onPointerDown"
@@ -186,9 +302,17 @@ async function confirm() {
           alt=""
           draggable="false"
         />
-        <button v-else type="button" class="avatar-crop__empty" @click="pickFile">
+        <button
+          v-else-if="mode === 'file'"
+          type="button"
+          class="avatar-crop__empty"
+          @click="pickFile"
+        >
           {{ $t('settings.avatarClickToSelect') }}
         </button>
+        <div v-else class="avatar-crop__empty">
+          {{ $t('settings.avatarClickToSelect') }}
+        </div>
       </div>
 
       <el-slider
@@ -208,7 +332,7 @@ async function confirm() {
       />
 
       <div class="form-actions">
-        <el-button size="small" @click="pickFile">
+        <el-button v-if="mode === 'file'" size="small" @click="pickFile">
           {{ imageUrl ? $t('settings.avatarReselect') : $t('settings.avatarSelect') }}
         </el-button>
         <span class="form-actions__meta">{{ $t('settings.avatarDragHint') }}</span>
@@ -218,6 +342,16 @@ async function confirm() {
     <template #footer>
       <el-button @click="close">{{ $t('common.cancel') }}</el-button>
       <el-button
+        v-if="urlCrossOrigin"
+        type="primary"
+        :loading="uploading"
+        :disabled="!urlInput.trim()"
+        @click="uploadUrlDirect"
+      >
+        {{ $t('settings.avatarSave') }}
+      </el-button>
+      <el-button
+        v-else
         type="primary"
         :loading="uploading"
         :disabled="!imageUrl"

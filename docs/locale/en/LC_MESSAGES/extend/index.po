@@ -227,13 +227,13 @@ msgstr ""
 #: ../../extend/index.md:32
 msgid ""
 "**调用**：认证/存储/后处理按契约进入热路径；界面块、动作、数据集按前端请求触发。 "
-"处理器（`upimg_stream_processor`）还会拿到自己的 `config`（如 `pic2webp` 的 `quality`）， "
+"处理器（`upimg_stream_processor`）还会拿到自己的 `config`（如 `imgproc` 的 `quality`）， "
 "存储驱动则通过 `backend=` 取合并后的配置。审核（`review_image`）**不在请求路径里**， 由 `flask sa "
 "review-pending` 扫描时调用，见[内容审核](moderator.md)。"
 msgstr "**Invocation**: auth / storage / post-processing enter the hot path "
 "through their contract; interface blocks, actions and data sources are "
 "triggered by front-end requests. A processor (`upimg_stream_processor`) "
-"also receives its own `config` (e.g. `quality` for `pic2webp`), while a "
+"also receives its own `config` (e.g. `quality` for `imgproc`), while a "
 "storage driver gets the merged config through `backend=`. Moderation "
 "(`review_image`) is **not on the request path**: the `flask sa "
 "review-pending` scan calls it, see [content moderation](moderator.md)."
@@ -343,8 +343,8 @@ msgid "上传后处理"
 msgstr "Post-upload processing"
 
 #: ../../extend/index.md
-msgid "`pic2webp.py`"
-msgstr "`pic2webp.py`"
+msgid "`imgproc.py`"
+msgstr "`imgproc.py`"
 
 #: ../../extend/index.md
 msgid "`upimg_stream_processor` 与 processor 配置"

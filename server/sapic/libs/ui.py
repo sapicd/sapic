@@ -441,6 +441,9 @@ def clean_fields(fields):
             #: 数字控件需要真数字，字符串会让前端的 el-input-number 失配。
             if ftype == "number" and isinstance(default, (int, float)):
                 item["default"] = int(default)
+            #: 开关需要真布尔，字符串会让前端 switch 和 _read_config_value 误判。
+            elif ftype == "switch" and isinstance(default, bool):
+                item["default"] = default
             else:
                 item["default"] = _text(default, MAX_TEXT)
         if field.get("required"):
@@ -455,6 +458,13 @@ def clean_fields(fields):
                 item[name] = i18n_key
         if field.get("format"):
             item["format"] = _text(field["format"], 32)
+        if field.get("style"):
+            item["style"] = _text(field["style"], 128)
+        if field.get("depends_on") and isinstance(field["depends_on"], dict):
+            dep = field["depends_on"]
+            key = _text(dep.get("key"), 64)
+            if key:
+                item["depends_on"] = {"key": key, "value": dep.get("value")}
         if ftype in ("select", "radio") and field.get("options"):
             item["options"] = _clean_options(field["options"])
         if ftype == "select" and field.get("multiple"):

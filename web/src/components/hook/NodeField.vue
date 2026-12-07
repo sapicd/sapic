@@ -93,7 +93,7 @@ onMounted(async () => {
         :step="node.step || 1"
         :disabled="node.disabled"
         controls-position="right"
-        style="width: 100%"
+        :style="node.style || 'width: 100%'"
       />
 
       <el-switch

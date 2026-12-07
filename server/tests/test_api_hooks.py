@@ -241,7 +241,7 @@ def test_reload_returns_the_catalogue(app, client):
     response = client.post("/api/v2/hooks/reload", headers={"X-CSRF-Token": csrf})
     assert response.status_code == 200
     names = {item["name"] for item in response.get_json()["data"]["items"]}
-    assert {"up2local", "up2github", "pic2webp"} <= names
+    assert {"up2local", "up2github", "imgproc"} <= names
 
 
 def test_config_roundtrip(app, client):
@@ -252,9 +252,17 @@ def test_config_roundtrip(app, client):
         for item in client.get("/api/v2/hooks/config").get_json()["data"]["items"]
     }
     assert set(items["up2local"]["values"]) == {"root", "domain"}
-    #: processor 钩子也走同一套配置页：pic2webp 的质量可调。
-    assert items["pic2webp"]["values"] == {"quality": 75}
-    assert [field["key"] for field in items["pic2webp"]["fields"]] == ["quality"]
+    #: processor 钩子也走同一套配置页：imgproc 具备压缩、格式、尺寸开关。
+    assert items["imgproc"]["values"] == {
+        "quality": 100,
+        "to_webp": True,
+        "resize": False,
+        "max_width": 4096,
+        "max_height": 4096,
+    }
+    assert [field["key"] for field in items["imgproc"]["fields"]] == [
+        "quality", "to_webp", "resize", "max_width", "max_height",
+    ]
 
     response = client.put(
         "/api/v2/hooks/config/up2local",
@@ -271,7 +279,7 @@ def test_config_roundtrip(app, client):
     assert items["up2local"]["values"]["root"] == "/srv/images"
 
     response = client.put(
-        "/api/v2/hooks/config/pic2webp",
+        "/api/v2/hooks/config/imgproc",
         json={"quality": 60},
         headers={"X-CSRF-Token": csrf},
     )

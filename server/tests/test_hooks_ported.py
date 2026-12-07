@@ -65,7 +65,7 @@ def test_ported_hooks_are_loaded(app):
         assert hook.meta["__catalog__"] == "upload"
         assert hook.meta["__state__"] == "disabled"
 
-    processor = manager.get("pic2webp")
+    processor = manager.get("imgproc")
     assert processor.meta["__catalog__"] == "processor"
     assert processor.enabled is False
 
@@ -250,28 +250,46 @@ def test_process_stream_skips_videos(monkeypatch):
     )
 
 
-def test_pic2webp_converts_a_png(app):
-    module = module_of(app, "pic2webp")
+def test_imgproc_converts_a_png(app):
+    module = module_of(app, "imgproc")
     if module.Image is None:
         pytest.skip("Pillow is not installed")
 
     source = BytesIO()
     module.Image.new("RGB", (2, 2), "red").save(source, "PNG")
-    result = module.upimg_stream_processor(source.getvalue(), ".png")
+    #: default quality=100 passes through; lower quality triggers WebP re-encode.
+    result = module.upimg_stream_processor(source.getvalue(), ".png", {"quality": 75})
 
     assert result["code"] == 0
     assert result["suffix"] == ".webp"
     assert result["data"]["stream"][:4] == b"RIFF"
 
 
-def test_pic2webp_keeps_transparency(app):
-    module = module_of(app, "pic2webp")
+def test_imgproc_passthrough_at_default_quality(app):
+    module = module_of(app, "imgproc")
+    if module.Image is None:
+        pytest.skip("Pillow is not installed")
+
+    source = BytesIO()
+    module.Image.new("RGB", (2, 2), "red").save(source, "PNG")
+    #: quality=100 + to_webp=False → pass through unchanged.
+    result = module.upimg_stream_processor(
+        source.getvalue(), ".png", {"to_webp": False}
+    )
+
+    assert result["code"] == 0
+    assert result["suffix"] == ".png"
+    assert result["data"]["stream"] == source.getvalue()
+
+
+def test_imgproc_keeps_transparency(app):
+    module = module_of(app, "imgproc")
     if module.Image is None:
         pytest.skip("Pillow is not installed")
 
     source = BytesIO()
     module.Image.new("RGBA", (2, 2), (255, 0, 0, 0)).save(source, "PNG")
-    result = module.upimg_stream_processor(source.getvalue(), ".png")
+    result = module.upimg_stream_processor(source.getvalue(), ".png", {"quality": 75})
 
     assert result["code"] == 0
     with module.Image.open(BytesIO(result["data"]["stream"])) as converted:
@@ -279,11 +297,113 @@ def test_pic2webp_keeps_transparency(app):
         assert converted.getpixel((0, 0))[3] == 0
 
 
-def test_pic2webp_quality_is_configurable(app):
-    module = module_of(app, "pic2webp")
+def test_imgproc_quality_is_configurable(app):
+    module = module_of(app, "imgproc")
 
     assert module._quality({"quality": 40}) == 40
     assert module._quality({"quality": 500}) == module.MAX_QUALITY
     assert module._quality({"quality": 0}) == module.DEFAULT_QUALITY
     assert module._quality({"quality": None}) == module.DEFAULT_QUALITY
     assert module._quality({}) == module.DEFAULT_QUALITY
+    assert module.DEFAULT_QUALITY == 100
+
+
+def test_imgproc_keep_original_format(app):
+    """to_webp=False + quality<100 keeps JPEG as JPEG."""
+    module = module_of(app, "imgproc")
+    if module.Image is None:
+        pytest.skip("Pillow is not installed")
+
+    source = BytesIO()
+    module.Image.new("RGB", (2, 2), "blue").save(source, "JPEG")
+    result = module.upimg_stream_processor(
+        source.getvalue(), ".jpg", {"to_webp": False, "quality": 50}
+    )
+
+    assert result["code"] == 0
+    assert result["suffix"] in (".jpg", ".jpeg")
+    with module.Image.open(BytesIO(result["data"]["stream"])) as img:
+        assert img.format == "JPEG"
+
+
+def test_imgproc_alpha_forces_png(app):
+    """RGBA images keep PNG even when to_webp=False (JPEG can't do alpha)."""
+    module = module_of(app, "imgproc")
+    if module.Image is None:
+        pytest.skip("Pillow is not installed")
+
+    source = BytesIO()
+    module.Image.new("RGBA", (2, 2), (255, 0, 0, 128)).save(source, "PNG")
+    result = module.upimg_stream_processor(
+        source.getvalue(), ".png", {"to_webp": False, "quality": 50}
+    )
+
+    assert result["code"] == 0
+    assert result["suffix"] == ".png"
+    with module.Image.open(BytesIO(result["data"]["stream"])) as img:
+        assert img.mode == "RGBA"
+
+
+def test_imgproc_resize_scales_down(app):
+    """Resize shrinks an oversized image proportionally."""
+    module = module_of(app, "imgproc")
+    if module.Image is None:
+        pytest.skip("Pillow is not installed")
+
+    source = BytesIO()
+    module.Image.new("RGB", (800, 600), "green").save(source, "JPEG")
+    result = module.upimg_stream_processor(
+        source.getvalue(), ".jpg",
+        {"resize": True, "max_width": 400, "max_height": 400, "quality": 100, "to_webp": False},
+    )
+
+    assert result["code"] == 0
+    with module.Image.open(BytesIO(result["data"]["stream"])) as img:
+        #: thumbnail keeps aspect ratio: 800×600 → 400×300
+        assert img.width == 400
+        assert img.height == 300
+
+
+def test_imgproc_resize_noop_when_small(app):
+    """Resize does nothing when the image is already within limits."""
+    module = module_of(app, "imgproc")
+    if module.Image is None:
+        pytest.skip("Pillow is not installed")
+
+    source = BytesIO()
+    module.Image.new("RGB", (100, 80), "green").save(source, "JPEG")
+    result = module.upimg_stream_processor(
+        source.getvalue(), ".jpg",
+        {"resize": True, "max_width": 400, "max_height": 400, "quality": 100, "to_webp": False},
+    )
+
+    assert result["code"] == 0
+    with module.Image.open(BytesIO(result["data"]["stream"])) as img:
+        assert img.width == 100
+        assert img.height == 80
+
+
+def test_imgproc_all_off_passthrough(app):
+    """All switches off + quality=100 → original bytes pass through."""
+    module = module_of(app, "imgproc")
+    if module.Image is None:
+        pytest.skip("Pillow is not installed")
+
+    source = BytesIO()
+    module.Image.new("RGB", (2, 2), "red").save(source, "PNG")
+    result = module.upimg_stream_processor(
+        source.getvalue(), ".png",
+        {"to_webp": False, "resize": False},
+    )
+
+    assert result["code"] == 0
+    assert result["suffix"] == ".png"
+    assert result["data"]["stream"] == source.getvalue()
+
+
+def test_imgproc_max_dimensions(app):
+    module = module_of(app, "imgproc")
+
+    assert module._max_dimensions({"max_width": 800, "max_height": 600}) == (800, 600)
+    assert module._max_dimensions({}) == (module.DEFAULT_MAX_WIDTH, module.DEFAULT_MAX_HEIGHT)
+    assert module._max_dimensions({"max_width": 99999, "max_height": 0}) == (module.MAX_DIM, module.MIN_DIM)

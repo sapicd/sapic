@@ -325,6 +325,11 @@ export default {
     avatarSelectFile: 'Please select an image file',
     avatarSelectFirst: 'Please select an image first',
     avatarUploadFailed: 'Avatar upload failed',
+    avatarUrlDirect: 'Upload directly',
+    avatarUrlLoad: 'Load',
+    avatarUrlLoading: 'Loading…',
+    avatarUrlPlaceholder: 'Paste an image URL, e.g. https://...',
+    avatarUrlSource: 'From URL',
     bgMobileLabel: 'Background (mobile)',
     bgMobilePlaceholder: 'Leave empty to reuse the PC background',
     bgOpacity: 'Background overlay',
@@ -1036,15 +1041,31 @@ export default {
       signIn: 'Sign in with OIDC',
       title: 'OIDC single sign-on',
     },
-    pic2webp: {
-      description: 'Convert JPG/PNG images to WebP',
+    imgproc: {
+      description: 'Built-in image processor (compression, format, resize, …)',
       fields: {
         quality: {
-          hint: '1-100; higher is sharper and larger, default 75',
-          label: 'WebP quality',
+          hint: '1-100; 100=no compression, lower values produce smaller files',
+          label: 'Compression quality',
+        },
+        to_webp: {
+          hint: 'Convert to WebP format (smaller size); disable to keep original format',
+          label: 'Convert to WebP',
+        },
+        resize: {
+          hint: 'Scale down images that exceed the max width/height',
+          label: 'Limit dimensions',
+        },
+        max_width: {
+          hint: 'Images wider than this will be scaled down proportionally',
+          label: 'Max width (px)',
+        },
+        max_height: {
+          hint: 'Images taller than this will be scaled down proportionally',
+          label: 'Max height (px)',
         },
       },
-      title: 'Convert to WebP',
+      title: 'Image processing',
     },
     sendcloud: {
       description: 'Send mail through SendCloud',
