@@ -37,6 +37,7 @@ DEFAULT_MAX_WIDTH = 4096
 DEFAULT_MAX_HEIGHT = 4096
 MIN_DIM = 1
 MAX_DIM = 16384
+NUMBER_FIELD_STYLE = "max-width: 140px"
 
 #: Format decisions when *not* converting to WebP.
 _FORMAT_MAP = {
@@ -65,7 +66,7 @@ def hook_manifest():
                 "default": DEFAULT_QUALITY,
                 "min": MIN_QUALITY,
                 "max": MAX_QUALITY,
-                "style": "max-width: 200px",
+                "style": NUMBER_FIELD_STYLE,
                 "help": "1-100，100=不压缩（直通原图），数值越小体积越小但越模糊",
                 "help_key": "hooks.imgproc.fields.quality.hint",
             },
@@ -95,7 +96,7 @@ def hook_manifest():
                 "default": DEFAULT_MAX_WIDTH,
                 "min": MIN_DIM,
                 "max": MAX_DIM,
-                "style": "max-width: 200px",
+                "style": NUMBER_FIELD_STYLE,
                 "depends_on": {"key": "resize", "value": True},
                 "help": "超过此宽度的图片将被等比缩小",
                 "help_key": "hooks.imgproc.fields.max_width.hint",
@@ -108,7 +109,7 @@ def hook_manifest():
                 "default": DEFAULT_MAX_HEIGHT,
                 "min": MIN_DIM,
                 "max": MAX_DIM,
-                "style": "max-width: 200px",
+                "style": NUMBER_FIELD_STYLE,
                 "depends_on": {"key": "resize", "value": True},
                 "help": "超过此高度的图片将被等比缩小",
                 "help_key": "hooks.imgproc.fields.max_height.hint",

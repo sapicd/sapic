@@ -6,7 +6,7 @@ import { api, errorMessage } from '@/api/client'
 import AvatarCropper from '@/components/AvatarCropper.vue'
 import HookSlot from '@/components/hook/HookSlot.vue'
 import { hookText } from '@/components/hook/text'
-import { locale, t } from '@/i18n'
+import { LOCALES, locale, setLocale, t } from '@/i18n'
 import { useSessionStore } from '@/stores/session'
 import { useSiteStore } from '@/stores/site'
 import { albumName } from '@/utils/album'
@@ -43,9 +43,10 @@ const SECTIONS = computed(() => [
   { key: 'preferences', label: t('settings.secPreferences'), icon: 'Brush' },
   { key: 'password', label: t('settings.secPassword'), icon: 'Key' },
   { key: 'tokens', label: t('settings.secTokens'), icon: 'Connection' },
+  { key: 'sessions', label: t('settings.secSessions'), icon: 'Monitor' },
   { key: 'identities', label: t('settings.secIdentities'), icon: 'Link' },
 ])
-const SECTION_KEYS = ['profile', 'preferences', 'password', 'tokens', 'identities']
+const SECTION_KEYS = ['profile', 'preferences', 'password', 'tokens', 'sessions', 'identities']
 
 function sectionFromQuery() {
   const value = Array.isArray(route.query.tab) ? route.query.tab[0] : route.query.tab
@@ -120,7 +121,7 @@ async function confirmDeleteAccount() {
   router.push({ name: 'upload' })
 }
 
-//: 个性化设置（/auth/settings）：油猴脚本开关、个人背景图与防盗链。
+//: 个性化设置（/auth/settings）：脚本、背景、防盗链、界面语言与默认相册。
 const prefs = reactive({
   userscript_enabled: false,
   bg_image: '',
@@ -128,6 +129,8 @@ const prefs = reactive({
   bg_opacity: null,
   hotlink_enabled: false,
   hotlink_allow_hosts: '',
+  locale: '',
+  default_album_id: null,
 })
 const savingPrefs = ref(false)
 
@@ -158,12 +161,15 @@ function syncPrefs() {
   prefs.bg_opacity = saved.bg_opacity ?? null
   prefs.hotlink_enabled = saved.hotlink_enabled ?? false
   prefs.hotlink_allow_hosts = saved.hotlink_allow_hosts || ''
+  prefs.locale = saved.locale || ''
+  prefs.default_album_id = saved.default_album_id ?? null
 }
 
 async function savePrefs() {
   savingPrefs.value = true
   try {
     await session.saveSettings({ ...prefs })
+    if (prefs.locale) setLocale(prefs.locale)
     ElMessage.success(t('settings.prefsSaved'))
   } catch (error) {
     ElMessage.error(errorMessage(error, t('albums.saveFailed')))
@@ -307,6 +313,52 @@ async function loadTokenAlbums() {
     tokenAlbums.value = []
   }
 }
+
+//: 会话管理：列出当前账号的登录设备，支持逐个或一次退出其他会话。
+const sessions = ref([])
+const sessionsLoading = ref(false)
+const sessionsRevoking = ref(false)
+
+async function loadSessions() {
+  sessionsLoading.value = true
+  try {
+    const data = await api.get('/auth/sessions')
+    sessions.value = data?.items || []
+  } catch (error) {
+    ElMessage.error(errorMessage(error, t('settings.sessionsLoadFailed')))
+  } finally {
+    sessionsLoading.value = false
+  }
+}
+
+async function revokeSession(row) {
+  if (row.current) return
+  try {
+    await api.del(`/auth/sessions/${row.id}`)
+    ElMessage.success(t('settings.sessionRevoked'))
+    await loadSessions()
+  } catch (error) {
+    ElMessage.error(errorMessage(error, t('settings.sessionRevokeFailed')))
+  }
+}
+
+async function revokeOtherSessions() {
+  sessionsRevoking.value = true
+  try {
+    const data = await api.del('/auth/sessions/others')
+    ElMessage.success(t('settings.sessionsRevoked', { n: data?.revoked || 0 }))
+    await loadSessions()
+  } catch (error) {
+    ElMessage.error(errorMessage(error, t('settings.sessionRevokeFailed')))
+  } finally {
+    sessionsRevoking.value = false
+  }
+}
+
+watch(activeSection, (key) => {
+  if (key === 'sessions') loadSessions()
+  if (key === 'preferences' && !tokenAlbums.value.length) loadTokenAlbums()
+}, { immediate: true })
 
 function openTokenDialog() {
   Object.assign(tokenForm, {
@@ -644,6 +696,38 @@ onMounted(() => {
               </div>
             </el-form-item>
           </template>
+          <el-form-item :label="t('settings.localeLabel')">
+            <el-select
+              v-model="prefs.locale"
+              clearable
+              style="width: 100%"
+              :placeholder="t('settings.localeFollowBrowser')"
+            >
+              <el-option
+                v-for="item in LOCALES"
+                :key="item.code"
+                :label="item.label"
+                :value="item.code"
+              />
+            </el-select>
+            <div class="node-field__help">{{ t('settings.localeHint') }}</div>
+          </el-form-item>
+          <el-form-item :label="t('settings.defaultAlbum')">
+            <el-select
+              v-model="prefs.default_album_id"
+              clearable
+              style="width: 100%"
+              :placeholder="t('upload.followDefaultAlbum')"
+            >
+              <el-option
+                v-for="album in tokenAlbums"
+                :key="album.id"
+                :label="albumName(album)"
+                :value="album.id"
+              />
+            </el-select>
+            <div class="node-field__help">{{ t('settings.defaultAlbumHint') }}</div>
+          </el-form-item>
           <el-button type="primary" :loading="savingPrefs" @click="savePrefs">
             {{ t('common.save') }}
           </el-button>
@@ -743,6 +827,51 @@ onMounted(() => {
           <template #empty>
             <el-empty :description="t('settings.tokensEmpty')" :image-size="60" />
           </template>
+        </el-table>
+      </el-card>
+
+      <el-card v-else-if="activeSection === 'sessions'">
+        <template #header>
+          <div style="display: flex; justify-content: space-between; align-items: center">
+            <span>{{ t('settings.sessionsHeader') }}</span>
+            <el-button
+              size="small"
+              :loading="sessionsRevoking"
+              :disabled="sessions.length < 2"
+              @click="revokeOtherSessions"
+            >
+              {{ t('settings.revokeOthers') }}
+            </el-button>
+          </div>
+        </template>
+        <el-table v-loading="sessionsLoading" :data="sessions" size="small">
+          <el-table-column :label="t('settings.sessionDevice')" min-width="180">
+            <template #default="{ row }">
+              <div>{{ row.user_agent || t('settings.sessionUnknownDevice') }}</div>
+            </template>
+          </el-table-column>
+          <el-table-column :label="t('settings.sessionIp')" width="140">
+            <template #default="{ row }">{{ row.ip || '-' }}</template>
+          </el-table-column>
+          <el-table-column :label="t('settings.sessionLastSeen')" width="170">
+            <template #default="{ row }">{{ formatTime(row.last_seen_at) }}</template>
+          </el-table-column>
+          <el-table-column width="100">
+            <template #default="{ row }">
+              <el-button
+                v-if="!row.current"
+                size="small"
+                type="danger"
+                plain
+                @click="revokeSession(row)"
+              >
+                {{ t('settings.revoke') }}
+              </el-button>
+              <el-tag v-else size="small" type="success" effect="plain">
+                {{ t('settings.sessionCurrent') }}
+              </el-tag>
+            </template>
+          </el-table-column>
         </el-table>
       </el-card>
 

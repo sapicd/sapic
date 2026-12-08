@@ -22,9 +22,9 @@ const STATUS_FILTERS = computed(() => [
   { label: t('users.statusRejected'), value: -2 },
 ])
 
-//: 与后端 DEFAULT_LABEL 一致：新账号不落标签，展示与按标签授权都归入 default 组。
+//: 空标签与 default 都视为未分组，列表里不展示。
 const DEFAULT_LABEL = 'default'
-const displayLabels = (row) => (row.labels?.length ? row.labels : [DEFAULT_LABEL])
+const displayLabels = (row) => (row.labels || []).filter(label => label !== DEFAULT_LABEL)
 
 const session = useSessionStore()
 
@@ -482,9 +482,9 @@ onMounted(() => loadUsers(1))
         <el-table-column prop="email" :label="t('users.columnEmail')" min-width="170">
           <template #default="{ row }">{{ row.email || '-' }}</template>
         </el-table-column>
-        <el-table-column :label="t('users.columnLabels')" min-width="150">
+        <el-table-column :label="t('users.columnLabels')" width="112">
           <template #default="{ row }">
-            <div class="user-labels">
+            <div v-if="displayLabels(row).length" class="user-labels">
               <el-tag
                 v-for="label in displayLabels(row)"
                 :key="label"
@@ -494,9 +494,10 @@ onMounted(() => loadUsers(1))
                 {{ label }}
               </el-tag>
             </div>
+            <span v-else>-</span>
           </template>
         </el-table-column>
-        <el-table-column :label="t('users.columnStatus')" width="96">
+        <el-table-column :label="t('users.columnStatus')" width="88">
           <template #default="{ row }">
             <div class="user-status">
               <el-tag size="small" :type="metaOf(row.status).type">
@@ -512,7 +513,7 @@ onMounted(() => loadUsers(1))
             </div>
           </template>
         </el-table-column>
-        <el-table-column :label="t('users.columnRole')" width="88">
+        <el-table-column :label="t('users.columnRole')" width="80">
           <template #default="{ row }">
             <el-tag v-if="row.is_admin" size="small" type="danger" effect="plain">
               {{ t('users.roleAdmin') }}
@@ -523,7 +524,7 @@ onMounted(() => loadUsers(1))
         <el-table-column :label="t('users.columnRegisteredAt')" width="162">
           <template #default="{ row }">{{ formatTime(row.created_at) }}</template>
         </el-table-column>
-        <el-table-column :label="t('users.columnQuota')" min-width="120">
+        <el-table-column :label="t('users.columnQuota')" min-width="150">
           <template #default="{ row }">
             <span :title="t('users.quotaTitle')">{{ quotaText(row) }}</span>
           </template>

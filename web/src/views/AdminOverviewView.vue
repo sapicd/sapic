@@ -91,10 +91,7 @@ onMounted(load)
 <template>
   <div v-loading="loading" class="page">
     <div class="page__header">
-      <h2 class="page__title">
-        {{ t('adminOverview.title') }}
-        <el-tag v-if="data" size="small" effect="plain" class="ip-tag">{{ data.client.ip }}</el-tag>
-      </h2>
+      <h2 class="page__title">{{ t('adminOverview.title') }}</h2>
       <el-button @click="load">{{ t('common.refresh') }}</el-button>
     </div>
 
@@ -250,6 +247,7 @@ onMounted(load)
               {{ t(`adminOverview.scheduler_${data.system.scheduler}`) }}
             </el-tag>
           </el-descriptions-item>
+          <el-descriptions-item :label="t('adminOverview.clientIp')">{{ data.client.ip }}</el-descriptions-item>
         </el-descriptions>
       </el-card>
     </template>
@@ -280,12 +278,6 @@ onMounted(load)
 .section-title {
   font-weight: 600;
   font-size: 14px;
-}
-
-.ip-tag {
-  font-family: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace;
-  margin-left: 10px;
-  vertical-align: middle;
 }
 
 .kv-chip {

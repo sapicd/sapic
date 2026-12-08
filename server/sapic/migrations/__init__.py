@@ -33,6 +33,7 @@ from ..models import (
     Setting,
     StorageBackend,
     User,
+    UserSession,
 )
 from ..models.base import BaseModel, JSONTextField, now
 from ..models.storage import SCOPE_SYSTEM, VISIBILITY_PUBLIC
@@ -606,6 +607,11 @@ def _v023_single_backend() -> None:
     ).execute()
 
 
+def _v026_user_sessions() -> None:
+    """Create the session registry used by the account's device list."""
+    db.create_tables([UserSession], safe=True)
+
+
 MIGRATIONS = [
     (1, "initial", _v001_initial),
     (2, "album_ownership", _v002_album_ownership),
@@ -632,6 +638,7 @@ MIGRATIONS = [
     (23, "single_backend", _v023_single_backend),
     (24, "daily_stats", _v024_daily_stats),
     (25, "user_upload_quota", _v025_user_upload_quota),
+    (26, "user_sessions", _v026_user_sessions),
 ]
 
 

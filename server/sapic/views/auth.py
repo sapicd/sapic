@@ -22,10 +22,13 @@ from ..libs.auth import (
     current_user,
     generate_token,
     hash_token,
+    list_sessions,
     login_required,
     login_user,
     logout_user,
     require_scope,
+    revoke_all_sessions,
+    revoke_sessions,
 )
 from ..libs.albums import can_write
 from ..libs.hook import get_hook_manager
@@ -628,7 +631,36 @@ def read_settings():
 @bp.put("/auth/settings")
 @login_required
 def edit_settings():
-    return ok({"settings": set_user_settings(g.user, _payload())})
+    data = _payload()
+    album_id = data.get("default_album_id")
+    if album_id not in (None, ""):
+        try:
+            album = Album.get_or_none(Album.id == int(album_id))
+        except (TypeError, ValueError) as exc:
+            raise ApiError("invalid album id", ErrorCode.PARAM_ERROR) from exc
+        if album is None or not can_write(g.user, album):
+            raise ApiError("album not writable", ErrorCode.NOT_FOUND, 404)
+    return ok({"settings": set_user_settings(g.user, data)})
+
+
+@bp.get("/auth/sessions")
+@login_required
+def list_user_sessions():
+    return ok({"items": list_sessions(g.user)})
+
+
+@bp.delete("/auth/sessions/others")
+@login_required
+def revoke_other_sessions():
+    return ok({"revoked": revoke_sessions(g.user, others=True)})
+
+
+@bp.delete("/auth/sessions/<int:session_id>")
+@login_required
+def revoke_one_session(session_id: int):
+    if not revoke_sessions(g.user, session_id=session_id):
+        raise ApiError("session not found", ErrorCode.NOT_FOUND, 404)
+    return ok({"revoked": 1})
 
 
 @bp.put("/auth/password")
@@ -642,6 +674,7 @@ def update_password():
     ):
         raise ApiError("current password is incorrect", ErrorCode.FORBIDDEN, 403)
     change_password(user, data.get("new_password", ""))
+    revoke_all_sessions(user)
     csrf = login_user(user)
     #: 回传用户让前端立刻把「设置密码」切成「修改密码」，不必重新拉会话。
     return ok({"updated": True, "csrf": csrf, "user": serialize_user(user, True)})

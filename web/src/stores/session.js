@@ -1,6 +1,7 @@
 import { defineStore } from 'pinia'
 
 import { api, setCsrfToken } from '@/api/client'
+import { setLocale } from '@/i18n'
 
 export const useSessionStore = defineStore('session', {
   state: () => ({
@@ -40,6 +41,8 @@ export const useSessionStore = defineStore('session', {
       if (!this.user) return {}
       const data = await api.get('/auth/settings')
       this.settings = data?.settings || {}
+      //: 账号语言优先于浏览器语言；空值表示跟随浏览器/本机上次选择。
+      if (this.settings.locale) setLocale(this.settings.locale)
       return this.settings
     },
 

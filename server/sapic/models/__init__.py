@@ -9,6 +9,7 @@ from .album import Album
 from .base import BaseModel, JSONTextField, now
 from .daily import DailyStat
 from .image import Image
+from .session import UserSession
 from .setting import Setting
 from .share import AlbumShare
 from .storage import StorageBackend
@@ -18,6 +19,7 @@ from .user import User, UserSetting
 ALL_MODELS = [
     User,
     UserSetting,
+    UserSession,
     Album,
     Image,
     StorageBackend,
@@ -42,5 +44,6 @@ __all__ = [
     "UploadTicket",
     "User",
     "UserSetting",
+    "UserSession",
     "now",
 ]

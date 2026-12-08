@@ -35,6 +35,10 @@ DEFAULTS: dict[str, object] = {
     "hotlink_enabled": False,
     #: 额外放行的引用域名，逗号分隔，支持 ``*.example.com``；本站域名永远放行。
     "hotlink_allow_hosts": "",
+    #: 界面语言：空表示跟随浏览器，登录后可由账号设置覆盖。
+    "locale": "",
+    #: 默认上传相册：空表示使用用户的 is_default 相册，值为可写相册 id。
+    "default_album_id": None,
     #: 空 Referer 是否放行是站点级开关（``settings.hotlink_allow_empty``），
     #: 不放在个人偏好里：它是全站规则强度，不该由单个用户放松。
 }
@@ -90,6 +94,18 @@ def _clean(key: str, value):
     if key == "hotlink_allow_hosts":
         #: 存的是规范化后的域名列表，不是 URL，不能走 _clean_url。
         return validate_allow_hosts(value)
+    if key == "locale":
+        text = str(value or "").strip()
+        if text and text not in ("zh", "en"):
+            raise ApiError("unsupported locale", ErrorCode.PARAM_ERROR)
+        return text
+    if key == "default_album_id":
+        if value in (None, ""):
+            return None
+        try:
+            return int(value)
+        except (TypeError, ValueError) as exc:
+            raise ApiError("%s must be an integer" % key, ErrorCode.PARAM_ERROR) from exc
     return _clean_url(key, value)
 
 

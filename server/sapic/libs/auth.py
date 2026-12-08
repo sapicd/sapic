@@ -2,9 +2,10 @@
 """Authentication primitives: signed-cookie sessions, PATs and CSRF.
 
 Login state lives in a signed cookie (itsdangerous, salt
-``SESSION_COOKIE_SALT``) carrying ``{uid, sv, csrf}``; nothing is stored on the
-server. ``sv`` snapshots ``User.session_version``, so bumping it (e.g. on
-password change) revokes every existing session.
+``SESSION_COOKIE_SALT``) carrying ``{uid, sv, csrf, sid}``. ``sv`` snapshots
+``User.session_version``, so bumping it revokes every session; ``sid`` points at
+a ``user_sessions`` row, which lets the account page list devices and revoke a
+single one without touching the others.
 """
 
 from __future__ import annotations
@@ -18,10 +19,15 @@ from flask import current_app, g, request
 
 from ..basis.errors import ApiError, ErrorCode
 from ..basis.vars import SESSION_COOKIE_NAME
-from ..models import ApiToken, User
+from ..models import ApiToken, User, UserSession
 from ..models.base import now
 from ..models.user import STATUS_NORMAL, STATUS_PENDING
-from ..utils.web import clear_cookie_state, get_cookie_state, set_cookie_state
+from ..utils.web import (
+    clear_cookie_state,
+    get_client_ip,
+    get_cookie_state,
+    set_cookie_state,
+)
 
 TOKEN_PREFIX = "sp_"
 SAFE_METHODS = ("GET", "HEAD", "OPTIONS")
@@ -50,6 +56,9 @@ QUERY_TOKEN_SCOPES: dict[str, tuple[str, ...]] = {
 #: client from turning every request into a write.
 TOUCH_INTERVAL = 60
 
+#: Session rows refresh ``last_seen_at`` at most once per minute.
+SESSION_TOUCH_INTERVAL = 60
+
 
 def hash_token(token: str) -> str:
     return sha256(token.encode("utf-8")).hexdigest()
@@ -63,6 +72,19 @@ def _session_ttl() -> int:
     return int(current_app.config.get("SESSION_TTL") or 7 * 24 * 3600)
 
 
+def _create_session(user: User) -> str:
+    sid = secrets.token_urlsafe(32)
+    UserSession.create(
+        user=user,
+        sid=sid,
+        ip=get_client_ip(),
+        user_agent=(request.headers.get("User-Agent") or "")[:255],
+        created_at=now(),
+        last_seen_at=now(),
+    )
+    return sid
+
+
 def login_user(user: User) -> str:
     """Start a cookie session and return the CSRF token.
 
@@ -74,12 +96,16 @@ def login_user(user: User) -> str:
         "uid": user.id,
         "sv": int(user.session_version or 0),
         "csrf": csrf,
+        "sid": _create_session(user),
     }
     return csrf
 
 
 def logout_user() -> None:
-    """Drop the login-state cookie on the outgoing response."""
+    """Drop the login-state cookie and its session row."""
+    sid = current_session_id()
+    if sid:
+        UserSession.delete().where(UserSession.sid == sid).execute()
     g.login_state = None
     g.login_state_cleared = True
 
@@ -100,6 +126,43 @@ def current_token() -> str:
 def current_token_row() -> ApiToken | None:
     """The ``api_tokens`` row behind this request, when a PAT authenticated it."""
     return getattr(g, "token_row", None)
+
+
+def current_session_id() -> str:
+    return str(getattr(g, "session_id", "") or "")
+
+
+def list_sessions(user: User) -> list[dict]:
+    """Active cookie sessions, most recently seen first."""
+    rows = UserSession.select().where(UserSession.user == user).order_by(
+        UserSession.last_seen_at.desc(), UserSession.id.desc()
+    )
+    current = current_session_id()
+    return [
+        {
+            "id": row.id,
+            "ip": row.ip,
+            "user_agent": row.user_agent,
+            "created_at": row.created_at,
+            "last_seen_at": row.last_seen_at,
+            "current": row.sid == current,
+        }
+        for row in rows
+    ]
+
+
+def revoke_sessions(user: User, session_id: int = 0, others: bool = False) -> int:
+    """Revoke one session or every session except the current device."""
+    query = UserSession.delete().where(UserSession.user == user)
+    if others:
+        query = query.where(UserSession.sid != current_session_id())
+    elif session_id:
+        query = query.where(UserSession.id == session_id)
+    return query.execute()
+
+
+def revoke_all_sessions(user: User) -> int:
+    return UserSession.delete().where(UserSession.user == user).execute()
 
 
 def _query_token() -> str:
@@ -145,6 +208,7 @@ def _load_current_user() -> None:
     g.token_row = None
     g.auth_token = ""
     g.csrf = ""
+    g.session_id = ""
     g.login_state = None
     g.login_state_cleared = False
 
@@ -192,8 +256,40 @@ def _load_current_user() -> None:
         g.login_state_cleared = True
         return
 
+    sid = state.get("sid") or ""
+    if sid:
+        row = UserSession.get_or_none(
+            (UserSession.sid == sid) & (UserSession.user == user)
+        )
+        if row is None:
+            #: This device was revoked from another session.
+            g.login_state_cleared = True
+            return
+        moment = now()
+        if (
+            row.last_seen_at is None
+            or moment - int(row.last_seen_at) >= SESSION_TOUCH_INTERVAL
+        ):
+            #: Best effort, never fail a request just to refresh a timestamp.
+            try:
+                UserSession.update(last_seen_at=moment).where(
+                    UserSession.id == row.id
+                ).execute()
+            except Exception:
+                pass
+    else:
+        #: Cookies issued before session rows existed: register this device and
+        #: write the upgraded state back with the outgoing response.
+        g.login_state = {
+            "uid": uid,
+            "sv": int(user.session_version or 0),
+            "csrf": state.get("csrf", ""),
+            "sid": _create_session(user),
+        }
+
     g.user = user
     g.auth_type = "session"
+    g.session_id = sid
     g.csrf = state.get("csrf", "")
 
 

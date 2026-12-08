@@ -393,6 +393,43 @@ OPERATIONS: dict[str, dict] = {
         "auth": "login",
         "data": {"type": "object", "properties": {"logged_out": _BOOL}},
     },
+    "auth.list_user_sessions": {
+        "summary": "会话列表",
+        "tag": "认证",
+        "auth": "login",
+        "data": {
+            "type": "object",
+            "properties": {
+                "items": _array(
+                    {
+                        "type": "object",
+                        "properties": {
+                            "id": _INT,
+                            "ip": _STRING,
+                            "user_agent": _STRING,
+                            "created_at": _TS,
+                            "last_seen_at": _TS,
+                            "current": _BOOL,
+                        },
+                    }
+                ),
+            },
+        },
+    },
+    "auth.revoke_other_sessions": {
+        "summary": "退出其他设备",
+        "tag": "认证",
+        "auth": "login",
+        "data": {"type": "object", "properties": {"revoked": _INT}},
+    },
+    "auth.revoke_one_session": {
+        "summary": "退出指定设备",
+        "tag": "认证",
+        "auth": "login",
+        "path": {"session_id": "会话标识"},
+        "data": {"type": "object", "properties": {"revoked": _INT}},
+        "errors": {404: "会话不存在"},
+    },
     "auth.oidc_builtin_start": {
         "summary": "发起 OIDC 登录",
         "tag": "认证",
@@ -841,6 +878,11 @@ OPERATIONS: dict[str, dict] = {
 #: 正文统一留中文（源语言），英文版整篇按这张表替换。漏译的条目在英文文档里仍是
 #: 中文（``tests/test_docs.py`` 会把漏译挡下来），新增端点时顺手补上即可。
 TRANSLATIONS_EN: dict[str, str] = {
+    "会话列表": "Active sessions",
+    "会话不存在": "Session not found",
+    "会话标识": "Session id",
+    "退出其他设备": "Sign out other devices",
+    "退出指定设备": "Sign out a device",
     "-2 已拒绝 / -1 待审核 / 0 已禁用 / 1 正常": (
         "-2 rejected / -1 pending review / 0 disabled / 1 active"
     ),

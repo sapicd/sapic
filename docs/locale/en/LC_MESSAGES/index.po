@@ -5,7 +5,7 @@
 #
 msgid ""
 msgstr ""
-"Project-Id-Version: sapic 2.0.0-pre\n"
+"Project-Id-Version: sapic 2.0.0\n"
 "Report-Msgid-Bugs-To: \n"
 "POT-Creation-Date: 2026-12-02 20:03+0800\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
@@ -136,10 +136,10 @@ msgstr "[Troubleshooting](faq.md)"
 
 #: ../../index.md:30
 msgid ""
-"当前版本 **2.0.0-pre**（v2 重写版）。相对 v1 的变化：后端改为 API-only + Peewee、前端独立为 Vue 3 "
+"当前版本 **2.0.0**（v2 重写版）。相对 v1 的变化：后端改为 API-only + Peewee、前端独立为 Vue 3 "
 "应用、运行时不再依赖 Redis；v1 代码不再随仓库发布（历史版本看 git tag）。 逐项变化见 `CHANGELOG.md`。"
 msgstr ""
-"Current version **2.0.0-pre** (the v2 rewrite). Compared with v1: the "
+"Current version **2.0.0** (the v2 rewrite). Compared with v1: the "
 "backend is API-only + Peewee, the front end is a standalone Vue 3 app and"
 " Redis is no longer required at runtime; the v1 sources are no longer "
 "shipped in this repository (see the git tags). Item-by-item changes are "

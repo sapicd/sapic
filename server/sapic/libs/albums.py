@@ -13,6 +13,7 @@ from ..models.album import VISIBILITY_PUBLIC
 from ..models.base import now
 from ..models.share import PERMISSION_WRITE
 from .settings import get_setting
+from .user_settings import user_setting
 
 DEFAULT_ALBUM_NAME = "默认相册"
 SYSTEM_ALBUM_NAME = "公共相册"
@@ -37,6 +38,15 @@ def system_album() -> Album:
 
 def default_album(user) -> Album:
     """Return the user's fallback album, creating it when missing."""
+    #: 账号级默认相册优先；相册被删或授权失效时回落到 is_default 相册。
+    preferred = user_setting(user, "default_album_id")
+    if preferred:
+        try:
+            album = Album.get_or_none(Album.id == int(preferred))
+        except (TypeError, ValueError):
+            album = None
+        if album is not None and can_write(user, album):
+            return album
     album = Album.get_or_none((Album.owner == user) & Album.is_default)
     if album is None:
         #: Albums created before ``is_default`` existed are recognised by name.

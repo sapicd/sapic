@@ -5,7 +5,7 @@
 #
 msgid ""
 msgstr ""
-"Project-Id-Version: sapic 2.0.0-pre\n"
+"Project-Id-Version: sapic 2.0.0\n"
 "Report-Msgid-Bugs-To: \n"
 "POT-Creation-Date: 2026-12-02 20:03+0800\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
@@ -117,6 +117,9 @@ msgid ""
 "WEB_HOST=0.0.0.0 WEB_ALLOWED_HOSTS=test.example.com`（Vite 6 会拒绝未列出的 "
 "Host）。"
 msgstr ""
+"Variables can be overridden: `make dev PORT=8080`, `make serve WORKERS=8`, "
+"or `make web-dev WEB_HOST=0.0.0.0 WEB_ALLOWED_HOSTS=test.example.com` "
+"(Vite 6 rejects hosts that are not listed)."
 
 #: ../../dev.md:56
 msgid ""

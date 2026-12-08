@@ -39,6 +39,8 @@ def test_settings_defaults(app, client):
         "bg_opacity": None,
         "hotlink_enabled": False,
         "hotlink_allow_hosts": "",
+        "locale": "",
+        "default_album_id": None,
     }
 
 
@@ -94,8 +96,32 @@ def test_settings_reject_invalid_input(app, client):
     assert put_settings(client, csrf, {"bg_image": "//evil.example.com/x.jpg"}).status_code == 400
     assert put_settings(client, csrf, {"bg_opacity": 2}).status_code == 400
     assert put_settings(client, csrf, {"userscript_enabled": "maybe"}).status_code == 400
+    assert put_settings(client, csrf, {"locale": "fr"}).status_code == 400
+    assert put_settings(client, csrf, {"default_album_id": "abc"}).status_code == 400
+    assert put_settings(client, csrf, {"default_album_id": 9999}).status_code == 404
     #: 已删除的配置项不再接受，旧客户端写入会得到 400 而不是静默保存。
     assert put_settings(client, csrf, {"rss_enabled": True}).status_code == 400
 
     #: 校验失败不能留下半份数据。
     assert read_settings(client)["bg_image"] == ""
+
+
+def test_locale_and_default_album(app, client):
+    from sapic.models import Album, User
+    from sapic.models.album import VISIBILITY_PRIVATE
+
+    csrf = register_and_login(client)
+    with app.app_context():
+        album = Album.create(
+            owner=User.select().first(),
+            name="封存",
+            visibility=VISIBILITY_PRIVATE,
+            is_default=False,
+        )
+    response = put_settings(
+        client, csrf, {"locale": "en", "default_album_id": album.id}
+    )
+    assert response.status_code == 200, response.get_json()
+    settings = response.get_json()["data"]["settings"]
+    assert settings["locale"] == "en"
+    assert settings["default_album_id"] == album.id
