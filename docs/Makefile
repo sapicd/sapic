@@ -31,6 +31,7 @@ html:
 	@echo "构建完成：$(BUILDDIR)/html/index.html"
 
 html-en:
+	$(SPHINXINTL) build -d locale
 	$(SPHINXBUILD) -b html -D language=en -W --keep-going "$(SOURCEDIR)" "$(BUILDDIR)/html_en"
 	@echo "构建完成：$(BUILDDIR)/html_en/index.html"
 

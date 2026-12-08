@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: sapic 2.0.0\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-02 20:03+0800\n"
+"POT-Creation-Date: 2026-12-08 22:05+0800\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language: en\n"
@@ -305,7 +305,9 @@ msgstr "`sapic_redis_url`"
 
 #: ../../config.md
 msgid "`/raw` 解析缓存的可选 Redis（`redis://host:6379/0`）；空或连不上时自动降级为进程内缓存"
-msgstr "Optional Redis for the `/raw` resolution cache (`redis://host:6379/0`); empty or unreachable falls back to the in-process cache"
+msgstr ""
+"Optional Redis for the `/raw` resolution cache (`redis://host:6379/0`); "
+"empty or unreachable falls back to the in-process cache"
 
 #: ../../config.md
 msgid "`SCHEDULER`"
@@ -439,26 +441,28 @@ msgid "存储"
 msgstr "Storage"
 
 #: ../../config.md
-msgid "`storage_replica`（多副本）、`label_backend_map`（用户标签分流）、`allow_user_backends`、`user_backend_limit`"
+msgid "`upload_backend_id`（默认上传后端）、`label_backend_map`（用户标签分流）"
 msgstr ""
-"`storage_replica` (multiple replicas), `label_backend_map` (tag-based routing), "
-"`allow_user_backends`, `user_backend_limit`"
+"`upload_backend_id` (default upload backend), `label_backend_map` (tag-based "
+"routing)"
 
 #: ../../config.md
-msgid "外链与访问控制"
-msgstr "External links and access control"
+msgid "图片访问与访问控制"
+msgstr "Image access and access control"
 
 #: ../../config.md
 msgid ""
-"`link_mode`（`raw` 统一出口 / `direct` 存储直链）、`raw_rate_limit`（次 / 分钟，0 "
-"关闭）、`ip_access_mode`（全站 `off` / `allow` / `deny`）、`ip_access_list`（IP / "
+"`link_mode`（`raw-proxy` 完全代理 / `raw-jump` 公开图跳转 / `direct` "
+"直链）、`raw_rate_limit`（次 / 分钟，0 关闭）、`ip_access_mode`（全站 `off` / `allow` / "
+"`deny`）、`ip_access_list`（IP / "
 "CIDR）、`ua_control_enabled`、`ua_allow_empty`、`ua_block_keywords`、`hotlink_allow_empty`（Referer"
 " 允许空来源）"
 msgstr ""
 "`link_mode` (`raw` unified exit / `direct` storage link), `raw_rate_limit` "
 "(requests/minute, 0 disables), `ip_access_mode` (site-wide `off` / `allow` / "
-"`deny`), `ip_access_list` (IP / CIDR), `ua_control_enabled`, `ua_allow_empty`, "
-"`ua_block_keywords`, `hotlink_allow_empty` (allow empty Referer)"
+"`deny`), `ip_access_list` (IP / CIDR), `ua_control_enabled`, "
+"`ua_allow_empty`, `ua_block_keywords`, `hotlink_allow_empty` (allow empty "
+"Referer)"
 
 #: ../../config.md
 msgid "注册与账号"
@@ -487,13 +491,12 @@ msgstr "Demo account"
 
 #: ../../config.md
 msgid ""
-"`demo_rotate_enabled`、`demo_rotate_username`、`demo_rotate_password`、"
-"`demo_rotate_interval`（秒，默认 86400）、`demo_purge_enabled`、"
-"`demo_purge_interval`（秒，默认 2592000）"
+"`demo_rotate_enabled`、`demo_rotate_username`、`demo_rotate_password`、`demo_rotate_interval`（秒，默认"
+" 86400）、`demo_purge_enabled`、`demo_purge_interval`（秒，默认 2592000）"
 msgstr ""
 "`demo_rotate_enabled`, `demo_rotate_username`, `demo_rotate_password`, "
-"`demo_rotate_interval` (seconds, 86400 by default), `demo_purge_enabled`, "
-"`demo_purge_interval` (seconds, 2592000 by default)"
+"`demo_rotate_interval` (seconds, 86400 by default), `demo_purge_enabled`,"
+" `demo_purge_interval` (seconds, 2592000 by default)"
 
 #: ../../config.md
 msgid "广场"
@@ -540,9 +543,9 @@ msgid ""
 "`http://user:password@host:port`；socks 不支持（`urllib` 只认 http/https）。 目前只有 "
 "URL 上传的服务端抓取会用到它，存储后端的内部地址永远直连。 两次都失败时错误消息带原因（如 `remote fetch failed: "
 "http 403` / `... : network error`）， 服务端日志里还有一行 `direct url fetch failed "
-"(...), retrying via proxy` 说明确实兜底了。 "
-"`upload_fetch_proxy_labels` 列出除管理员外可用该代理的用户标签，留空即仅管理员可用； "
-"`default` 是保留标签，代表**没有标签的账号**（新注册用户默认如此），显式打了 `default` 标签的账号与它等价， "
+"(...), retrying via proxy` 说明确实兜底了。 `upload_fetch_proxy_labels` "
+"列出除管理员外可用该代理的用户标签，留空即仅管理员可用； `default` "
+"是保留标签，代表**没有标签的账号**（新注册用户默认如此），显式打了 `default` 标签的账号与它等价， "
 "用户筛选、标签分流与此处代理授权选 `default` 都会命中这一组； "
 "匿名上传始终直连，只授权可信账号（代理自行解析地址会绕过本站的地址校验）。"
 msgstr ""
@@ -560,60 +563,62 @@ msgstr ""
 "failed: http 403` / `... : network error`), and the server log has a "
 "`direct url fetch failed (...), retrying via proxy` line confirming the "
 "fallback. `upload_fetch_proxy_labels` lists the user tags allowed to use "
-"the proxy besides administrators; leave it empty for admin-only. `default` "
-"is a reserved tag for accounts with no tags (as newly registered accounts "
-"are); an explicit `default` tag is equivalent, and picking `default` in "
-"user filtering, tag-based storage routing or this grant matches that group. "
-"Anonymous uploads always connect directly, so grant this only to trusted "
-"accounts (the proxy resolves addresses itself and bypasses this site's "
-"address checks)."
+"the proxy besides administrators; leave it empty for admin-only. "
+"`default` is a reserved tag for accounts with no tags (as newly "
+"registered accounts are); an explicit `default` tag is equivalent, and "
+"picking `default` in user filtering, tag-based storage routing or this "
+"grant matches that group. Anonymous uploads always connect directly, so "
+"grant this only to trusted accounts (the proxy resolves addresses itself "
+"and bypasses this site's address checks)."
 
-#: ../../config.md:70
+#: ../../config.md:74
 msgid "`upload_count_limit` 是**单次批次**的前端队列限制，后端每次请求只处理一个文件， 想限制「每天能传多少」要另立语义。"
 msgstr ""
 "`upload_count_limit` is a **per-batch** limit on the front-end queue; the"
 " backend handles one file per request, so limiting e.g. uploads per day "
 "needs a different concept."
 
-#: ../../config.md:72
+#: ../../config.md:76
+#, python-brace-format
 msgid ""
 "`upload_filename_mode` 决定新上传对象的文件名：`original`（默认，原始文件名 + 随机短串）、 "
-"`hash`（最终落盘字节的 sha256 前 32 位，相同内容得到同一文件名）、`timestamp`（时间戳 + "
-"随机串）。 只影响之后的上传，已有图片、已发布的 `/raw/<sha>` 与详情页/下载用的原始文件名都不变； "
-"目录仍是 `{用户}/{Y}/{m}/{d}`。hash 模式下同一内容可能共用同一个对象，删到最后一个引用才会删文件。"
+"`hash`（最终落盘字节的 sha256 前 32 位，相同内容得到同一文件名）、`timestamp`（时间戳 + 随机串）。 "
+"只影响之后的上传，已有图片、已发布的 `/raw/<sha>` 与详情页/下载用的原始文件名都不变； 目录仍是 "
+"`{用户}/{Y}/{m}/{d}`。hash 模式下同一内容可能共用同一个对象，删到最后一个引用才会删文件。"
 msgstr ""
 "`upload_filename_mode` controls the filename of newly uploaded objects: "
-"`original` (default, original filename plus a short random suffix), `hash` "
-"(first 32 hex chars of the sha256 of the bytes actually stored, so identical "
-"content gets the same filename) and `timestamp` (timestamp plus a random "
-"string). It only affects later uploads: existing images, published "
-"`/raw/<sha>` links and the original filename used by detail pages and "
-"downloads stay unchanged, and the directory is still `{user}/{Y}/{m}/{d}`. "
-"Under `hash`, identical content may share one object, which is removed only "
-"when the last reference goes away."
+"`original` (default, original filename plus a short random suffix), "
+"`hash` (first 32 hex chars of the sha256 of the bytes actually stored, so"
+" identical content gets the same filename) and `timestamp` (timestamp "
+"plus a random string). It only affects later uploads: existing images, "
+"published `/raw/<sha>` links and the original filename used by detail "
+"pages and downloads stay unchanged, and the directory is still "
+"`{user}/{Y}/{m}/{d}`. Under `hash`, identical content may share one "
+"object, which is removed only when the last reference goes away."
 
-#: ../../config.md:76
+#: ../../config.md:80
+#, python-brace-format
 msgid ""
 "`label_backend_map`（`{标签: 后端 id}`）按标签指定新上传的后端，`default` 键即无标签用户； "
 "细节见「存储后端」扩展文档。"
 msgstr ""
-"`label_backend_map` (`{tag: backend id}`) assigns a backend to new uploads "
-"by user tag; the `default` key covers untagged users. See the storage "
-"backend guide for details."
+"`label_backend_map` (`{tag: backend id}`) assigns a backend to new "
+"uploads by user tag; the `default` key covers untagged users. See the "
+"storage backend guide for details."
 
-#: ../../config.md:72
+#: ../../config.md:82
 msgid "`image_expire_max_days` 一旦大于 0，就不允许再创建永久图片，未指定时按上限处理。"
 msgstr ""
 "Once `image_expire_max_days` is greater than 0, permanent images can no "
 "longer be created; an unspecified expiry is clamped to the limit."
 
-#: ../../config.md:73
+#: ../../config.md:83
 msgid "`allow_video` 关掉后视频后缀直接拒收；后缀白名单仍是第一道门。"
 msgstr ""
 "With `allow_video` off, video extensions are rejected outright; the "
 "extension allowlist remains the first gate."
 
-#: ../../config.md:74
+#: ../../config.md:84
 msgid ""
 "`upload_allowed_ext` 默认**不含 `svg`**：SVG 能在同源执行脚本，只有明确加回才允许上传 "
 "（本地上传、头像与外链导入同一口径），并且 `/raw/<sha>` 对 SVG 一律返回 `Content-Disposition: "
@@ -626,41 +631,39 @@ msgstr ""
 "attachment` + `application/octet-stream`, so it never renders under the "
 "site origin."
 
-#: ../../config.md:77
+#: ../../config.md:87
 msgid "`password_login` 关掉后本地登录与注册接口直接 403，只剩统一登录入口。"
 msgstr ""
 "With `password_login` off, the local login and registration endpoints "
 "return 403 and only single sign-on remains."
 
-#: ../../config.md:78
+#: ../../config.md:88
 msgid ""
 "演示账号轮换只在开关打开、用户名和密码都填了时生效：调度器按 `demo_rotate_interval` "
 "把该本地账号的密码重置回配置值（登录名统一转小写，默认每天），同时吊销它的会话与 PAT。 "
-"账号不存在、或目标恰好是管理员时跳过——后者是为了避免把后台锁死。它不会创建账号； "
-"密码读取只回掩码，把掩码原样回传表示不改。"
+"账号不存在、或目标恰好是管理员时跳过——后者是为了避免把后台锁死。它不会创建账号； 密码读取只回掩码，把掩码原样回传表示不改。"
 msgstr ""
 "Demo rotation only works when the switch is on and both username and "
 "password are filled: every `demo_rotate_interval` the scheduler resets "
 "that local account's password back to the configured value (lower-cased, "
-"daily by default) and revokes its sessions and PATs. A missing account, or "
-"a target that happens to be an admin, is skipped — the latter so the admin "
-"area cannot lock itself out. It never creates accounts; the stored "
+"daily by default) and revokes its sessions and PATs. A missing account, "
+"or a target that happens to be an admin, is skipped — the latter so the "
+"admin area cannot lock itself out. It never creates accounts; the stored "
 "password is only returned as a mask, and sending the mask back unchanged "
 "means keep it."
 
-#: ../../config.md:82
+#: ../../config.md:92
 msgid ""
-"图片清理是另一个独立任务，复用同一个用户名：`demo_purge_enabled` 打开后按 "
-"`demo_purge_interval`（默认 30 天）硬删除该账号最多 100 张图片及全部存储副本， "
-"下次执行继续清理剩余的。改密与清图互不触发，可以各自设定频率。"
+"图片清理是另一个独立任务，复用同一个用户名：`demo_purge_enabled` 打开后按 `demo_purge_interval`（默认 "
+"30 天）硬删除该账号最多 100 张图片及其存储对象， 下次执行继续清理剩余的。改密与清图互不触发，可以各自设定频率。"
 msgstr ""
 "Image purging is a separate job using the same username: with "
-"`demo_purge_enabled` on, every `demo_purge_interval` (30 days by default) "
-"it hard-deletes up to 100 of that account's images with all their replicas "
-"and picks up the rest on later runs. Password rotation and image purging "
-"never trigger each other and can be scheduled independently."
+"`demo_purge_enabled` on, every `demo_purge_interval` (30 days by default) it "
+"hard-deletes up to 100 of that account's images and picks up the rest on "
+"later runs. Password rotation and image purging never trigger each other and "
+"can be scheduled independently."
 
-#: ../../config.md:82
+#: ../../config.md:95
 msgid ""
 "`site_announcement`（全站公告）只解析三种排版：`**加粗**`、`[文字](https://链接)`、 "
 "空行分段（单换行也换行）。链接只认 `http(s)://` 与 `mailto:`，其余写法按原文显示； 它是纯文本语法，**不执行任何 "
@@ -673,48 +676,54 @@ msgstr ""
 "**never executes HTML tags** (the front end builds nodes, there is no "
 "`v-html`)."
 
-#: ../../config.md:85
+#: ../../config.md:98
 msgid ""
-"`link_mode` 默认 `direct`（直链）：公开图直接把存储直链交给浏览器，私有图仍走 `/raw`； "
-"后端没配 `domain` 或只有本地对象时公开图也回落 `/raw/<sha>`。`raw-jump`（RAW跳转）保持 "
-"统一出口但把公开图 302 到存储直链（私有图仍代理），`raw-proxy`（RAW代理，完全代理）让 "
-"**所有**图片都由 sapic 转发字节，是唯一能让防盗链、IP 访问控制与限速覆盖每次读取的形态。 "
-"默认直链不经过 sapic，规则得在 CDN/nginx 上另配。302 一律 `Cache-Control: no-store`， "
-"否则判定会被缓存住。两态时代库里已存的 `raw` 会被归一为 `raw-proxy`，其它未知值回落 "
-"`direct`。三种模式都先做用户鉴权：私有图只认所有者/管理员（或被共享者），"
+"`link_mode` 默认 `direct`（直链）：公开图直接把存储直链交给浏览器，私有图仍走 `/raw`； 后端没配 `domain` "
+"或只有本地对象时公开图也回落 `/raw/<sha>`。`raw-jump`（RAW跳转）保持 统一出口但把公开图 302 "
+"到存储直链（私有图仍代理），`raw-proxy`（RAW代理，完全代理）让 **所有**图片都由 sapic 转发字节，是唯一能让防盗链、IP "
+"访问控制与限速覆盖每次读取的形态。 默认直链不经过 sapic，规则得在 CDN/nginx 上另配。302 一律 `Cache-Control:"
+" no-store`， 否则判定会被缓存住。两态时代库里已存的 `raw` 会被归一为 `raw-proxy`，其它未知值回落 "
+"`direct`。三种模式都先做用户鉴权：私有图只认所有者/管理员（或被共享者）， 其他人 403，`raw-jump` / `direct` "
+"只对公开图放行直链；无会话的客户端可在 `/raw/<sha>` 后附 `?token=<PAT>`（需 `read` "
+"scope），用法见[鉴权](api.md#鉴权)。"
 msgstr ""
 "`link_mode` defaults to `direct` (direct link): public images deliver the "
-"storage direct link straight to the browser, while private images still "
-"go through `/raw`. Public images also fall back to `/raw/<sha>` when the "
-"backend has no `domain` or only local objects. `raw-jump` keeps the "
-"unified exit point but 302-redirects public images to the storage direct "
-"link (private images are still proxied). `raw-proxy` (full proxy) serves "
-"**all** image bytes through sapic — the only mode where hotlink "
-"protection, IP access control, and rate limiting cover every read. With "
-"the default direct link bypassing sapic, equivalent rules must be "
-"configured on the CDN or nginx. All 302 responses use `Cache-Control: no-"
-"store`, otherwise the decision would be frozen by a cached response. "
-"Legacy `raw` values in the database are normalised to `raw-proxy`, and "
-"other unknown values fall back to `direct`. All three modes perform user "
-"authentication first: private images are only visible to the owner, "
-"administrators (and sharees),"
+"storage direct link straight to the browser, while private images still go "
+"through `/raw`. Public images also fall back to `/raw/<sha>` when the "
+"backend has no `domain` or only local objects. `raw-jump` keeps the unified "
+"exit point but 302-redirects public images to the storage direct link "
+"(private images are still proxied). `raw-proxy` (full proxy) serves **all** "
+"image bytes through sapic — the only mode where hotlink protection, IP "
+"access control, and rate limiting cover every read. With the default direct "
+"link bypassing sapic, equivalent rules must be configured on the CDN or "
+"nginx. All 302 responses use `Cache-Control: no-store`, otherwise the "
+"decision would be frozen by a cached response. Legacy `raw` values in the "
+"database are normalised to `raw-proxy`, and other unknown values fall back "
+"to `direct`. All three modes perform user authentication first: private "
+"images are only visible to the owner, administrators (and sharees); "
+"everyone else gets 403. The `raw-jump` 302 and `direct` link apply only to "
+"public images. Clients without a session can append `?token=<PAT>` (with "
+"the `read` scope) to `/raw/<sha>`; see [Authentication](api.md#鉴权)."
 
-#: ../../config.md:88
+#: ../../config.md:107
 msgid "后台站点设置的标签页支持锚点：`#site`、`#upload`、`#security`、`#system`、`#mail`。"
-msgstr "The admin site-settings tabs support anchors: `#site`, `#upload`, `#security`, `#system`, `#mail`."
+msgstr ""
+"The admin site-settings tabs support anchors: `#site`, `#upload`, "
+"`#security`, `#system`, `#mail`."
 
-#: ../../config.md:89
+#: ../../config.md:108
 msgid ""
 "`raw_rate_limit` 默认 100 次 / 分钟，与 `api_rate_limit` 各自计数，互不占用对方的额度； `/raw` "
 "的解析结果（本地路径 / 302 目标）缓存 30 秒，配了 `sapic_redis_url` 时跨 worker 共享， "
 "删图、改可见性与后端变更会主动失效。"
 msgstr ""
-"`raw_rate_limit` defaults to 100 requests/minute and is counted separately "
-"from `api_rate_limit`. `/raw` resolution results (local path / 302 target) are "
-"cached for 30 seconds, shared across workers when `sapic_redis_url` is set, "
-"and invalidated when images, visibility, or backends change."
+"`raw_rate_limit` defaults to 100 requests/minute and is counted "
+"separately from `api_rate_limit`. `/raw` resolution results (local path /"
+" 302 target) are cached for 30 seconds, shared across workers when "
+"`sapic_redis_url` is set, and invalidated when images, visibility, or "
+"backends change."
 
-#: ../../config.md:92
+#: ../../config.md:111
 msgid ""
 "`ip_access_mode` / `ip_access_list` 是**全站**规则，覆盖所有页面、API 与 "
 "`/raw`；IPv4、IPv6 与 CIDR 均可，`ip_access_list` 为空时规则不生效。环回地址 `127.0.0.0/8` 与"
@@ -725,10 +734,10 @@ msgstr ""
 "pages, APIs, and `/raw`; IPv4, IPv6 and CIDR are supported, and an empty "
 "`ip_access_list` disables the rule. Loopback addresses `127.0.0.0/8` and "
 "`::1` are always allowed so a typo cannot lock you out. The rule reads "
-"`request.remote_addr`; **set `sapic_proxyfix=1` behind a reverse proxy or in "
-"containers**, otherwise it sees the proxy address."
+"`request.remote_addr`; **set `sapic_proxyfix=1` behind a reverse proxy or"
+" in containers**, otherwise it sees the proxy address."
 
-#: ../../config.md:96
+#: ../../config.md:115
 msgid ""
 "User-Agent 过滤默认开启（`ua_control_enabled=true`）：`ua_allow_empty` 默认放行空 UA， "
 "`ua_block_keywords` 默认屏蔽 "
@@ -739,15 +748,21 @@ msgstr ""
 "`ua_block_keywords` blocks "
 "`bot,spider,crawler,scanner,semrush,ahrefs,bytespider,petalbot,dotbot,blexbot,mj12bot`."
 
-#: ../../config.md:98
+#: ../../config.md:117
 msgid "`hotlink_allow_empty`（Referer 允许空来源）是站点级规则，仅对已开启防盗链的图片生效； 用户只维护自己的放行域名。"
-msgstr "`hotlink_allow_empty` (Allow empty Referer) is a site-wide rule that only applies to images with hotlink protection enabled; users maintain their own allowlist."
+msgstr ""
+"`hotlink_allow_empty` (Allow empty Referer) is a site-wide rule that only"
+" applies to images with hotlink protection enabled; users maintain their "
+"own allowlist."
 
-#: ../../config.md:100
+#: ../../config.md:119
 msgid "新默认值只在数据库中没有对应设置时生效。升级已有站点后，请在后台「安全」标签确认 `/raw` 限速与 User-Agent 屏蔽词是否符合预期。"
-msgstr "New defaults apply only when the corresponding key is absent from the database. After upgrading an existing site, check the `/raw` rate limit and User-Agent block list on the Security tab."
+msgstr ""
+"New defaults apply only when the corresponding key is absent from the "
+"database. After upgrading an existing site, check the `/raw` rate limit "
+"and User-Agent block list on the Security tab."
 
-#: ../../config.md:102
+#: ../../config.md:121
 msgid "新增配置项必须同时接进「后台表单 + 实际生效点」，不要留下只存不用的开关。"
 msgstr ""
 "A new config option must be wired into both the admin form and the code "
@@ -760,4 +775,10 @@ msgstr ""
 #~ "the default (a public string — "
 #~ "replace it on a public multi-user"
 #~ " site)"
+
+#~ msgid "`storage_replica`（多副本）、`label_backend_map`（用户标签分流）、`allow_user_backends`、`user_backend_limit`"
+#~ msgstr ""
+#~ "`storage_replica` (multiple replicas), "
+#~ "`label_backend_map` (tag-based routing), "
+#~ "`allow_user_backends`, `user_backend_limit`"
 

@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: sapic 2.0.0\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-11-22 12:13+0800\n"
+"POT-Creation-Date: 2026-12-08 22:05+0800\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language: en\n"
@@ -104,8 +104,8 @@ msgid "对象存储驱动"
 msgstr "Object storage driver"
 
 #: ../../extend/index.md
-msgid "`libs/storage.py` 的上传/副本/删除"
-msgstr "Upload / replica / delete in `libs/storage.py`"
+msgid "`libs/storage.py` 的上传/读取/删除"
+msgstr "Upload / read / delete in `libs/storage.py`"
 
 #: ../../extend/index.md
 msgid "`processor`"
@@ -151,7 +151,8 @@ msgstr "`review_image`"
 
 #: ../../extend/index.md
 msgid "内容审核（鉴黄等）：先发后审，**只拦不删**"
-msgstr "Content moderation (NSFW and friends): review after publishing, **block "
+msgstr ""
+"Content moderation (NSFW and friends): review after publishing, **block "
 "only, never delete**"
 
 #: ../../extend/index.md
@@ -230,13 +231,14 @@ msgid ""
 "处理器（`upimg_stream_processor`）还会拿到自己的 `config`（如 `imgproc` 的 `quality`）， "
 "存储驱动则通过 `backend=` 取合并后的配置。审核（`review_image`）**不在请求路径里**， 由 `flask sa "
 "review-pending` 扫描时调用，见[内容审核](moderator.md)。"
-msgstr "**Invocation**: auth / storage / post-processing enter the hot path "
+msgstr ""
+"**Invocation**: auth / storage / post-processing enter the hot path "
 "through their contract; interface blocks, actions and data sources are "
 "triggered by front-end requests. A processor (`upimg_stream_processor`) "
 "also receives its own `config` (e.g. `quality` for `imgproc`), while a "
 "storage driver gets the merged config through `backend=`. Moderation "
-"(`review_image`) is **not on the request path**: the `flask sa "
-"review-pending` scan calls it, see [content moderation](moderator.md)."
+"(`review_image`) is **not on the request path**: the `flask sa review-"
+"pending` scan calls it, see [content moderation](moderator.md)."
 
 #: ../../extend/index.md:37
 msgid ""
@@ -368,7 +370,8 @@ msgstr "Content moderation"
 
 #: ../../extend/index.md
 msgid "无内置，见[内容审核](moderator.md)的最小实现"
-msgstr "None built in; see the minimal implementation in [content "
+msgstr ""
+"None built in; see the minimal implementation in [content "
 "moderation](moderator.md)"
 
 #: ../../extend/index.md

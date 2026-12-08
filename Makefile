@@ -111,6 +111,7 @@ docs:
 
 docs-en:
 	$(PY) -m pip install -q -r docs/requirements.txt
+	$(PY) -m sphinx_intl build -d docs/locale
 	cd docs && $(PY) -m sphinx -b html -D language=en -W --keep-going -E -a . _build/html_en
 	@echo "英文文档已构建：docs/_build/html_en/index.html"
 

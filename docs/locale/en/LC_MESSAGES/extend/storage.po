@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: sapic 2.0.0\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-02 20:03+0800\n"
+"POT-Creation-Date: 2026-12-08 22:05+0800\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language: en\n"
@@ -24,13 +24,13 @@ msgstr "Storage drivers (`catalog = \"upload\"`)"
 
 #: ../../extend/storage.md:3
 msgid ""
-"存储驱动只做一件事：**把一段字节写到某个对象存储，并告诉核心它落在哪**。 优先级、多副本、可见性、有效期、删除时机全部由 "
+"存储驱动只做一件事：**把一段字节写到某个对象存储，并告诉核心它落在哪**。 写入后端的选择、可见性、有效期、删除时机全部由 "
 "`sapic/libs/storage.py` 决定， 驱动不要自己维护这些。"
 msgstr ""
 "A storage driver does one thing: **write a chunk of bytes to some object "
-"storage and tell the core where it landed**. Priority, replicas, "
-"visibility, expiry and deletion timing all belong to "
-"`sapic/libs/storage.py` — drivers must not maintain any of that."
+"storage and tell the core where it landed**. Backend selection, visibility, "
+"expiry and deletion timing all belong to `sapic/libs/storage.py` — drivers "
+"must not maintain any of that."
 
 #: ../../extend/storage.md:7
 msgid "契约"
@@ -73,12 +73,12 @@ msgstr "Recommended"
 #: ../../extend/storage.md
 #, python-brace-format
 msgid ""
-"删除一个副本。**不要抛异常**，失败返回 `{\"code\": 1, \"message\": "
-"...}`；缺失时副本删不掉，`warnings` 会提示。"
+"删除一个对象。**不要抛异常**，失败返回 `{\"code\": 1, \"message\": "
+"...}`；缺失时对象删不掉，`warnings` 会提示。"
 msgstr ""
-"Delete one replica. **Never raise**: return `{\"code\": 1, \"message\": "
-"...}` on failure; without it the replica cannot be deleted and `warnings`"
-" reports it."
+"Delete one object. **Never raise**: return `{\\\"code\\\": 1, \\\"message\\\": ...}` "
+"on failure; without it the object cannot be deleted and `warnings` reports "
+"it."
 
 #: ../../extend/storage.md
 msgid "`upimg_url`"
@@ -171,18 +171,18 @@ msgid "`code`"
 msgstr "`code`"
 
 #: ../../extend/storage.md
-msgid "`0` 成功；非 0 失败，上传请求随之失败（主后端）或记 `state=failed`（副本）"
-msgstr ""
-"`0` for success; non-zero fails: the upload fails (primary backend) or "
-"the replica is recorded as `state=failed`"
+msgid "`0` 成功；非 0 失败，上传请求随之失败"
+msgstr "`0` for success; non-zero fails: the upload fails"
 
 #: ../../extend/storage.md
 msgid "`message`"
 msgstr "`message`"
 
 #: ../../extend/storage.md
-msgid "失败原因（英文），写进 `image_backends.last_error`"
-msgstr "Failure reason (English), stored in `image_backends.last_error`"
+msgid "失败原因（英文），写进 `images.store_error`；驱动异常细节只进日志，响应给通用消息"
+msgstr ""
+"Failure reason (English), stored in `images.store_error`; driver exception "
+"details only go to the log, the response gets a generic message"
 
 #: ../../extend/storage.md
 msgid "`path`"
@@ -247,40 +247,39 @@ msgstr ""
 
 #: ../../extend/storage.md:56
 msgid ""
-"后台「存储后端」页可以再建多个实例（不同桶/目录）、单独配置、启停；图片只归属 "
-"`upload_backend_id` 指定的那一个后端，不再按 `priority` 自动择优或补副本。"
+"后台「存储后端」页可以再建多个实例（不同桶/目录）、单独配置、启停；兜底写入目标由 `upload_backend_id` 指定，不再按 "
+"`priority` 自动择优，也不补副本。"
 msgstr ""
 "The admin storage-backends page lets you create more instances (different "
 "bucket or directory), configure each one, and enable or disable them. An "
 "image belongs only to the one backend specified by `upload_backend_id` — "
 "there is no longer automatic priority-based selection or replica creation."
 
-#: ../../extend/storage.md:59
+#: ../../extend/storage.md:58
 msgid "上传只写这一个后端，成功后才返回；读取也只认 `images.backend_id` 指向的行。"
 msgstr ""
 "Upload writes to this single backend and returns only when it succeeds; "
 "reads also go through the row referenced by `images.backend_id`."
 
-#: ../../extend/storage.md:61
+#: ../../extend/storage.md:59
 msgid ""
-"站点设置 `label_backend_map` 可以按用户标签覆盖默认后端：命中的账号只写指定后端； "
-"命中多个不同后端、或目标后端被禁用 / 删除 / 驱动未启用时直接拒绝上传， "
-"不回落默认后端。它只作用于新上传，读取仍按图片登记的副本回退。"
+"站点设置 `label_backend_map` 可以按用户标签覆盖默认后端：命中的账号只写指定后端； 命中多个不同后端、或目标后端被禁用 / "
+"删除 / 驱动未启用时直接拒绝上传， 不回落默认后端。它只作用于新上传，已有图片与链接不变。"
 msgstr ""
 "The site setting `label_backend_map` can override the default backend by "
 "user tag: a matching account writes only to the assigned backend. Uploads "
-"are rejected — never silently routed to the default — when several "
-"backends match or the assigned backend is disabled, deleted, or its "
-"driver is unavailable. It applies to new uploads only; reads still fall "
-"back across the replicas recorded on the image."
+"are rejected — never silently routed to the default — when several backends "
+"match or the assigned backend is disabled, deleted, or its driver is "
+"unavailable. It applies to new uploads only; reads still fall back across "
+"the replicas recorded on the image."
 
-#: ../../extend/storage.md:63
-msgid "删除图片、过期清理都会对每个副本调用 `upimg_delete`；后端仍持有副本时不允许删除该后端。"
+#: ../../extend/storage.md:62
+msgid "删除图片、过期清理都会对该图片的对象调用 `upimg_delete`；仍有图片在用的后端不允许删除。"
 msgstr ""
-"Deleting an image and expiry cleanup call `upimg_delete` for every "
-"replica; a backend that still holds replicas cannot be deleted."
+"Deleting an image and expiry cleanup call `upimg_delete` for that image's "
+"object; a backend still holding images cannot be deleted."
 
-#: ../../extend/storage.md:63
+#: ../../extend/storage.md:64
 msgid ""
 "配置表单字段来自 `hook_manifest()` 的 `config_schema`，`required: true` 没填时后台标 "
 "「待配置」、建后端行会 400。驱动可以把「检查连通性」做成 `scope: \"admin\"` 的 action， 并在 "
@@ -293,7 +292,7 @@ msgstr ""
 "`admin.hook_setting` slot (`context[\"backend\"]` gives the current "
 "backend)."
 
-#: ../../extend/storage.md:67
+#: ../../extend/storage.md:68
 msgid ""
 "`config_schema` 里有一个**约定键** `thumb_suffix`：服务层只把它原样拼在公开直链后面 "
 "（`libs/storage.thumb_suffix`，裸查询串会自动补 `?`），作为列表页与广场的缩略图， 驱动本身不需要处理。桶或 CDN"
@@ -307,11 +306,11 @@ msgstr ""
 "CDN supports image processing, e.g. Qiniu `?imageView2/2/w/400` or Upyun "
 "`!/fw/400`; `src` and the share templates always use the original image."
 
-#: ../../extend/storage.md:72
+#: ../../extend/storage.md:73
 msgid "私有桶"
 msgstr "Private buckets"
 
-#: ../../extend/storage.md:74
+#: ../../extend/storage.md:75
 msgid "后端行的 `visibility` 决定 sapic 怎么读对象："
 msgstr "The backend row `visibility` decides how sapic reads objects:"
 
@@ -365,53 +364,57 @@ msgstr ""
 "Local `send_file`; remote first calls `upimg_url` for a temporary URL, "
 "then sapic proxies it"
 
-#: ../../extend/storage.md:81
+#: ../../extend/storage.md:82
 msgid "`private` 的完整流程："
 msgstr "The full `private` flow:"
 
-#: ../../extend/storage.md:83
+#: ../../extend/storage.md:84
 msgid "`image_src()` 只认 `public` 后端的直链，`private` 后端即使驱动返回了 `src` 也不用；"
 msgstr ""
 "`image_src()` only honours direct links of `public` backends; a `private`"
 " backend's `src` is ignored even if the driver returns one;"
 
-#: ../../extend/storage.md:84
+#: ../../extend/storage.md:85
 msgid "浏览器请求 `/raw/<sha>`，sapic 先做可见性 / 防盗链校验；"
 msgstr ""
 "the browser requests `/raw/<sha>`, and sapic first checks visibility and "
 "hotlink protection;"
 
-#: ../../extend/storage.md:85
-msgid "按 `images.backend_id` 找到唯一后端，调驱动的 `upimg_url(save_result, backend, expires)`；"
+#: ../../extend/storage.md:86
+msgid ""
+"按 `images.backend_id` 找到唯一后端，调驱动的 `upimg_url(save_result, backend, "
+"expires)`；"
 msgstr ""
 "it finds the single backend through `images.backend_id` and calls the "
 "driver `upimg_url(save_result, backend, expires)`;"
 
-#: ../../extend/storage.md:86
+#: ../../extend/storage.md:87
 msgid "驱动返回临时读地址（有效期由驱动决定，默认建议 300 秒）；"
 msgstr ""
 "the driver returns a temporary read URL (lifetime chosen by the driver; "
 "300 seconds is the suggested default);"
 
-#: ../../extend/storage.md:87
+#: ../../extend/storage.md:88
 msgid "sapic 在服务端拉取并流式转发（**不 302**），签名地址与凭据都不会到浏览器；"
 msgstr ""
 "sapic fetches and streams it server-side (**no 302**), so neither the "
 "signed URL nor the credentials reach the browser;"
 
-#: ../../extend/storage.md:88
+#: ../../extend/storage.md:89
 msgid "该对象取不到就 404，不再回退其它后端。"
-msgstr "if that object cannot be fetched it returns 404; there is no fallback to other backends."
+msgstr ""
+"if that object cannot be fetched it returns 404; there is no fallback to "
+"other backends."
 
-#: ../../extend/storage.md:90
+#: ../../extend/storage.md:91
 msgid "`upimg_url` 的返回值："
 msgstr "`upimg_url` return value:"
 
 #: ../../extend/storage.md
-msgid "`0` 成功；非 0 视为该副本不可读（会尝试下一个）"
+msgid "`0` 成功；非 0 视为该对象不可读（该图返回 404，不回退其它后端）"
 msgstr ""
-"`0` for success; non-zero means this replica is unreadable (the next one "
-"is tried)"
+"`0` means success; any other code means the object is unreadable (the image "
+"returns 404 and does not fall back to another backend)"
 
 #: ../../extend/storage.md
 msgid "失败原因（英文，只写日志）"
@@ -437,11 +440,11 @@ msgstr ""
 "Headers that must be added when proxying. Storages that cannot put "
 "credentials in the URL (Upyun needs `Authorization` + `Date`) rely on it"
 
-#: ../../extend/storage.md:99
+#: ../../extend/storage.md:100
 msgid "守卫与限制："
 msgstr "Guards and limits:"
 
-#: ../../extend/storage.md:101
+#: ../../extend/storage.md:102
 msgid ""
 "后端选 `private` 但驱动没实现 `upimg_url`，建/改后端直接 400 （`driver cannot read private"
 " objects: missing upimg_url`），后台「访问方式」里的该选项也会置灰。"
@@ -451,20 +454,20 @@ msgstr ""
 "upimg_url`), and that option is greyed out in the admin access-mode "
 "field."
 
-#: ../../extend/storage.md:103
-msgid "`up2local` 例外：本地副本由 `send_file` 直接读盘，不需要 `upimg_url`，可以设 `private`。"
-msgstr ""
-"`up2local` is the exception: local replicas are read straight from disk "
-"by `send_file`, so no `upimg_url` is needed and `private` works."
-
 #: ../../extend/storage.md:104
+msgid "`up2local` 例外：本地对象由 `send_file` 直接读盘，不需要 `upimg_url`，可以设 `private`。"
+msgstr ""
+"`up2local` is the exception: local objects are read straight from disk by "
+"`send_file`, so no `upimg_url` is needed and `private` works."
+
+#: ../../extend/storage.md:105
 msgid "`visibility` 默认 `public`；本次升级前的存量后端行由迁移 `v011` 一次性回填为 `public`，行为不变。"
 msgstr ""
 "`visibility` defaults to `public`; existing backend rows from before the "
 "upgrade were backfilled to `public` by migration `v011`, so behaviour is "
 "unchanged."
 
-#: ../../extend/storage.md:105
+#: ../../extend/storage.md:106
 msgid ""
 "转发目标是服务端产生的地址，因此 `/raw` 调用 `open_remote(..., allow_private=True)`：自建 "
 "MinIO 在 `10.x`/`192.168.x` 也能读。用户提交的 URL（URL 上传、外链登记）仍然走公网校验，二者不可混用。"
@@ -475,83 +478,13 @@ msgstr ""
 "external-link registration) still go through the public-address checks — "
 "the two must never be mixed."
 
-#: ../../extend/storage.md:107
-msgid "私有桶会**失去 CDN 直链**：公开图也要过 sapic，按需给公开图单独建一个 `public` 后端并调高优先级。"
+#: ../../extend/storage.md:108
+msgid "私有桶会**失去 CDN 直链**：公开图也要过 sapic。若需要公开图直链，应使用 `public` 后端。"
 msgstr ""
-"A private bucket **loses CDN direct links**: public images go through "
-"sapic as well, so create a separate `public` backend for public images "
-"and give it a higher priority."
+"A private bucket **loses CDN direct links**: public images go through sapic "
+"as well, so use a `public` backend instead."
 
 #: ../../extend/storage.md:110
-msgid "后台跨后端迁移"
-msgstr "Cross-backend migration in the admin"
-
-#: ../../extend/storage.md:112
-msgid ""
-"管理员在后台「存储」里可对单个后端提交迁移（`POST /api/v2/backends/<id>/migrate`）， "
-"把该后端上 `ok` 状态的副本写到目标后端。接口只入队并返回任务 id，实际读写由后台调度器 "
-"执行（默认 15s 检查一次队列），页面通过 `GET /api/v2/backends/migrations/<id>` 轮询进度。 "
-"**默认只复制、不删源站**：源对象与源副本行都保留，方便先验证目标站；确认无误后回到对话框 "
-"勾选「迁移完成后删除源站副本」再提交一次，才会清空源站。"
-msgstr ""
-"An administrator can submit a migration for a single backend from the "
-"admin \"Storage\" page (`POST /api/v2/backends/<id>/migrate`), writing its "
-"`ok` replicas to a target backend. The endpoint only enqueues the job and "
-"returns a task ID; the actual read/write work is performed by the "
-"background scheduler (default: checks the queue every 15s), and the page "
-"polls progress through `GET /api/v2/backends/migrations/<id>`. "
-"**By default this only copies and keeps the source**: source objects and "
-"replica rows stay in place so the target can be verified first. Return to "
-"the dialog, tick \"Delete source replicas after migration\" and submit "
-"again to erase the source."
-
-#: ../../extend/storage.md:117
-msgid ""
-"幂等：目标已有 `ok` 副本的图片自动跳过，重复提交同一组后端会复用未完成的任务； "
-"任务由调度器用条件更新原子领取，同一任务不会被两个进程跑两遍。失败的图留在源站，下次可重试。"
-msgstr ""
-"- Idempotent: images that already have an `ok` replica on the target are "
-"automatically skipped, and repeating the same source→target migration "
-"reuses the unfinished task. The scheduler picks up tasks atomically "
-"through a conditional update, so the same task is never processed by two "
-"workers simultaneously. Failed images stay on the source and can be "
-"retried later."
-
-#: ../../extend/storage.md:120
-msgid ""
-"复制模式：逐条读源字节写入目标，在目标新建副本行（`object_key` 采用目标驱动返回的 `path`），源副本行原样保留、仍为 "
-"`is_primary`；写失败只跳过该图，源不动。"
-msgstr ""
-"- Copy mode: read each source object and write it to the target, creating"
-" a target replica row (`object_key` comes from the target driver's "
-"`path`). The source row is kept unchanged and stays `is_primary`; a "
-"failed write only skips that image."
-
-#: ../../extend/storage.md:122
-msgid "删除模式：已有其它健康副本的图直接删源对象与源副本行；唯一副本先写目标成功、 再删源对象，最后把副本行改挂到目标，全程不会让图片失去最后一个副本。删源失败时 保留源行并计入失败，下次任务会重试，不会留下无人认领的源对象。"
-msgstr ""
-"- Delete mode: images with another healthy replica have their source "
-"object and row dropped directly; sole replicas are written to the target "
-"first, then the source object is deleted and the row re-pointed at the "
-"target, so an image never loses its last copy. If the source deletion "
-"fails, the source row is preserved and counted as a failure; the next "
-"run will retry it, so orphaned source objects are never left behind."
-
-#: ../../extend/storage.md:125
-msgid ""
-"文件名与目录沿用源 `object_key` 的 basename/dirname，但最终 key 由目标驱动的 `basedir` "
-"规则生成，不同驱动间可能有差异（如又拍 key 带前导 `/`、缤纷云不带）。"
-msgstr ""
-"- Filename and directory come from the source `object_key`'s "
-"basename/dirname, but the final key is built by the target driver's "
-"`basedir` rules and may differ between drivers (e.g. Upyun keys start "
-"with `/`, Bitiful's do not)."
-
-#: ../../extend/storage.md:127
-msgid "图片对外链接 `/raw/<sha>` 不变。"
-msgstr "- Public image links `/raw/<sha>` are unchanged."
-
-#: ../../extend/storage.md:123
 msgid "内置驱动的实现方式可以直接参照："
 msgstr "The built-in drivers are the reference:"
 
@@ -627,34 +560,134 @@ msgstr ""
 "S3 / OSS / COS / MinIO all use the SDK presigned URL (see `upimg_url` in "
 "the example below)"
 
-#: ../../extend/storage.md:134
+#: ../../extend/storage.md:121
 msgid "示例"
 msgstr "Example"
 
-#: ../../extend/storage.md:236
+#: ../../extend/storage.md:223
 msgid "注意"
 msgstr "Notes"
 
-#: ../../extend/storage.md:238
+#: ../../extend/storage.md:225
 msgid "对象的路径规则、文件名、后缀都由核心按站点设置生成，驱动不要另造一套。"
 msgstr ""
 "Object paths, filenames and extensions are all generated by the core "
 "according to site settings; drivers must not invent their own scheme."
 
-#: ../../extend/storage.md:239
+#: ../../extend/storage.md:226
 msgid "不要在自己的代码里改图片可见性/过期时间，也不要写业务表；驱动只处理字节。"
 msgstr ""
 "Never change image visibility or expiry in driver code, and never write "
 "business tables; a driver only touches bytes."
 
-#: ../../extend/storage.md:240
+#: ../../extend/storage.md:227
 msgid "私有图片即使返回了 `src` 也不会直接用，核心固定走 `/raw/<sha>` 转发， 避免暴露源站地址；返回 `src` 只对公开图片生效。"
 msgstr ""
 "A private image ignores `src` even when returned: the core always proxies"
 " through `/raw/<sha>` to avoid exposing the origin address, so `src` only"
 " takes effect for public images."
 
-#: ../../extend/storage.md:242
+#: ../../extend/storage.md:229
 msgid "`upimg_exists` 是 v1 遗留的探测函数，v2 不调用，可以不实现。"
 msgstr "`upimg_exists` is a v1 leftover that v2 never calls; it may be omitted."
+
+#~ msgid "`0` 成功；非 0 视为该副本不可读（会尝试下一个）"
+#~ msgstr ""
+#~ "`0` for success; non-zero means "
+#~ "this replica is unreadable (the next "
+#~ "one is tried)"
+
+#~ msgid "后台跨后端迁移"
+#~ msgstr "Cross-backend migration in the admin"
+
+#~ msgid ""
+#~ "管理员在后台「存储」里可对单个后端提交迁移（`POST /api/v2/backends/<id>/migrate`）， "
+#~ "把该后端上 `ok` 状态的副本写到目标后端。接口只入队并返回任务 id，实际读写由后台调度器 "
+#~ "执行（默认 15s 检查一次队列），页面通过 `GET "
+#~ "/api/v2/backends/migrations/<id>` 轮询进度。 "
+#~ "**默认只复制、不删源站**：源对象与源副本行都保留，方便先验证目标站；确认无误后回到对话框 "
+#~ "勾选「迁移完成后删除源站副本」再提交一次，才会清空源站。"
+#~ msgstr ""
+#~ "An administrator can submit a migration"
+#~ " for a single backend from the "
+#~ "admin \"Storage\" page (`POST "
+#~ "/api/v2/backends/<id>/migrate`), writing its `ok`"
+#~ " replicas to a target backend. The"
+#~ " endpoint only enqueues the job and"
+#~ " returns a task ID; the actual "
+#~ "read/write work is performed by the "
+#~ "background scheduler (default: checks the "
+#~ "queue every 15s), and the page "
+#~ "polls progress through `GET "
+#~ "/api/v2/backends/migrations/<id>`. **By default this"
+#~ " only copies and keeps the source**:"
+#~ " source objects and replica rows stay"
+#~ " in place so the target can be"
+#~ " verified first. Return to the "
+#~ "dialog, tick \"Delete source replicas "
+#~ "after migration\" and submit again to"
+#~ " erase the source."
+
+#~ msgid ""
+#~ "幂等：目标已有 `ok` 副本的图片自动跳过，重复提交同一组后端会复用未完成的任务； "
+#~ "任务由调度器用条件更新原子领取，同一任务不会被两个进程跑两遍。失败的图留在源站，下次可重试。"
+#~ msgstr ""
+#~ "- Idempotent: images that already have"
+#~ " an `ok` replica on the target "
+#~ "are automatically skipped, and repeating "
+#~ "the same source→target migration reuses "
+#~ "the unfinished task. The scheduler picks"
+#~ " up tasks atomically through a "
+#~ "conditional update, so the same task "
+#~ "is never processed by two workers "
+#~ "simultaneously. Failed images stay on "
+#~ "the source and can be retried "
+#~ "later."
+
+#~ msgid ""
+#~ "复制模式：逐条读源字节写入目标，在目标新建副本行（`object_key` 采用目标驱动返回的 "
+#~ "`path`），源副本行原样保留、仍为 `is_primary`；写失败只跳过该图，源不动。"
+#~ msgstr ""
+#~ "- Copy mode: read each source "
+#~ "object and write it to the target,"
+#~ " creating a target replica row "
+#~ "(`object_key` comes from the target "
+#~ "driver's `path`). The source row is "
+#~ "kept unchanged and stays `is_primary`; a"
+#~ " failed write only skips that image."
+
+#~ msgid ""
+#~ "删除模式：已有其它健康副本的图直接删源对象与源副本行；唯一副本先写目标成功、 "
+#~ "再删源对象，最后把副本行改挂到目标，全程不会让图片失去最后一个副本。删源失败时 "
+#~ "保留源行并计入失败，下次任务会重试，不会留下无人认领的源对象。"
+#~ msgstr ""
+#~ "- Delete mode: images with another "
+#~ "healthy replica have their source object"
+#~ " and row dropped directly; sole "
+#~ "replicas are written to the target "
+#~ "first, then the source object is "
+#~ "deleted and the row re-pointed at"
+#~ " the target, so an image never "
+#~ "loses its last copy. If the source"
+#~ " deletion fails, the source row is"
+#~ " preserved and counted as a failure;"
+#~ " the next run will retry it, so"
+#~ " orphaned source objects are never "
+#~ "left behind."
+
+#~ msgid ""
+#~ "文件名与目录沿用源 `object_key` 的 basename/dirname，但最终 "
+#~ "key 由目标驱动的 `basedir` 规则生成，不同驱动间可能有差异（如又拍 key"
+#~ " 带前导 `/`、缤纷云不带）。"
+#~ msgstr ""
+#~ "- Filename and directory come from "
+#~ "the source `object_key`'s basename/dirname, "
+#~ "but the final key is built by "
+#~ "the target driver's `basedir` rules and"
+#~ " may differ between drivers (e.g. "
+#~ "Upyun keys start with `/`, Bitiful's "
+#~ "do not)."
+
+#~ msgid "图片对外链接 `/raw/<sha>` 不变。"
+#~ msgstr "- Public image links `/raw/<sha>` are unchanged."
 
