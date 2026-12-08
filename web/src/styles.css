@@ -363,8 +363,9 @@ a {
   flex-wrap: wrap;
 }
 
+/*: 搜索框收窄一点，给右侧的视图切换与全屏按钮留出同一行的空间。 */
 .toolbar__search {
-  width: 240px;
+  width: 170px;
 }
 
 .toolbar__search--narrow {
@@ -1191,14 +1192,38 @@ a {
   column-gap: 18px;
 }
 
+/*: 瀑布流只显示图片本身：卡片不再承担外框，背景、边框、阴影与圆角全部关掉。 */
 .image-grid.image-grid--masonry .image-card {
   break-inside: avoid;
   margin-bottom: 18px;
+  border: none;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  backdrop-filter: none;
+}
+
+.image-grid.image-grid--masonry .image-card:hover {
+  transform: none;
+  box-shadow: none;
+}
+
+/*: 多选态没有边框可高亮，改用内侧描边。 */
+.image-grid.image-grid--masonry .image-card.is-selected {
+  box-shadow: none;
+  outline: 2px solid var(--el-color-primary);
+  outline-offset: -2px;
+}
+
+/*: 纯图不再做悬停放大，否则图片边缘会被裁掉一块。 */
+.image-grid.image-grid--masonry .image-card:hover .image-card__media img {
+  transform: none;
 }
 
 /*: 网格的 4:3 裁剪在瀑布流里关掉，图片按原始比例铺开才有长短错落。 */
 .image-grid.image-grid--masonry .image-card__media {
   aspect-ratio: auto;
+  background: transparent;
 }
 
 .image-grid.image-grid--masonry .image-card__media img {
@@ -1226,6 +1251,68 @@ a {
     column-count: 1;
     column-gap: 10px;
   }
+}
+
+/*: 图片墙：瀑布流的全屏宿主。非全屏时只是普通容器，不改变任何排版。 */
+.image-wall {
+  position: relative;
+}
+
+/*: 全屏宿主用自己的类而不是 :fullscreen 伪类：伪类在老 Safari 上要前缀、
+    且与带前缀的选择器写在同一条规则里会让整条规则失效。类名由
+    fullscreenchange 事件驱动，各浏览器一致。
+    定位与尺寸必须写死：作者样式会盖掉 UA 给全屏元素的 fixed/100%，
+    只剩 relative + 高度自适应时内容超出视口既看不见也滚不动。 */
+.image-wall--fullscreen {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 16px 16px 40px;
+  background: #0d1218;
+}
+
+/*: 全屏后宽了，用列宽而非固定列数，浏览器按实际宽度自己决定分几列。 */
+.image-wall--fullscreen .image-grid.image-grid--masonry {
+  column-count: auto;
+  column-width: 320px;
+  column-gap: 12px;
+}
+
+.image-wall--fullscreen .image-grid.image-grid--masonry .image-card {
+  margin-bottom: 12px;
+}
+
+.image-wall--fullscreen .load-more-sentinel {
+  color: rgba(255, 255, 255, 0.6);
+}
+
+/*: 全屏后工具栏不在视口里，退出按钮浮在右上角（fixed 相对全屏元素）。 */
+.image-wall__exit {
+  position: fixed;
+  top: 16px;
+  right: 16px;
+  z-index: 3;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 38px;
+  height: 38px;
+  padding: 0;
+  border: none;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.9);
+  color: #1b2430;
+  font-size: 18px;
+  cursor: pointer;
+  transition: background 0.2s, transform 0.2s;
+}
+
+.image-wall__exit:hover {
+  background: #fff;
+  transform: translateY(-1px);
 }
 
 .image-card {
@@ -1345,6 +1432,12 @@ a {
   );
   opacity: 0;
   transition: opacity 0.25s;
+  /*: 整层透明时也要让点击穿透：只有按钮本身可点，点图片才能进大图/详情。 */
+  pointer-events: none;
+}
+
+.image-card__overlay .el-button {
+  pointer-events: auto;
 }
 
 .image-card:hover .image-card__overlay {

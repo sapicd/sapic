@@ -121,6 +121,15 @@ export function registerHookCatalog(module, manifest) {
     for (const name of fieldNames) {
       if (typeof field[name] === 'string' && field[name]) entry[name] = field[name]
     }
+    //: 钩子用 ``<field>_key`` 声明的键名可能与字段名不同（如 help → hint），
+    //: 把默认文案同时挂到声明的键上，否则 hasKey 落空、其它语言的译文也取不到。
+    for (const name of fieldNames) {
+      const declared = field[`${name}_key`]
+      if (typeof declared !== 'string' || !declared) continue
+      const leaf = declared.split('.').pop()
+      const text = field[name] || field[leaf]
+      if (leaf && typeof text === 'string' && text) entry[leaf] = text
+    }
     //: select/radio 选项的默认语言文案，按 value 建索引供 hasKey 命中。
     if (Array.isArray(field.options)) {
       const opts = {}

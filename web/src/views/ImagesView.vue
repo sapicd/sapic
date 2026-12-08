@@ -43,6 +43,12 @@ const importText = ref('')
 const importAlbum = ref(null)
 const importing = ref(false)
 
+//: 瀑布流专用：图片墙容器用于页面级全屏，大图浏览用 Element Plus 的 ImageViewer。
+const wallRef = ref(null)
+const fullscreen = ref(false)
+const viewerOpen = ref(false)
+const viewerIndex = ref(0)
+
 //: 图片列表视图模式：grid 五列网格 / masonry 瀑布流，偏好记在本地。
 const viewMode = ref(
   localStorage.getItem('images.viewMode') === 'masonry' ? 'masonry' : 'grid',
@@ -80,6 +86,10 @@ const lastPage = computed(() =>
   Math.max(1, Math.ceil(total.value / (pageSize.value || 15))),
 )
 const hasMore = computed(() => items.value.length < total.value)
+
+//: 大图浏览只收图片：视频没有可缩放的预览，点击仍走详情页。
+const viewerImages = computed(() => items.value.filter((item) => !item.is_video))
+const viewerList = computed(() => viewerImages.value.map((item) => absolute(item.src)))
 
 //: 相册筛选走 URL（?album=ID），相册页跳过来时才能直接落到对应相册。
 function albumFromQuery() {
@@ -312,10 +322,54 @@ function toggleSelect(item) {
     : [...selected.value, item.sha]
 }
 
-//: 多选模式下点卡片是选中，其余情况才进详情页。
-function handleCardClick(item) {
-  if (batchMode.value) toggleSelect(item)
-  else openDetail(item)
+//: 多选模式下点图是选中；瀑布流里的图片直接开大图，其余情况才进详情页。
+function handleMediaClick(item) {
+  if (batchMode.value) {
+    toggleSelect(item)
+    return
+  }
+  if (viewMode.value === 'masonry' && !item.is_video) {
+    openViewer(item)
+    return
+  }
+  openDetail(item)
+}
+
+//: 按 sha 定位序号：视频不参与预览，不能用 items 的下标算。
+function openViewer(item) {
+  const index = viewerImages.value.findIndex((row) => row.sha === item.sha)
+  if (index < 0) return
+  viewerIndex.value = index
+  viewerOpen.value = true
+}
+
+//: 全屏元素：旧 Safari 只认 webkit 前缀的那一套，标准 API 取不到时回落。
+function fullscreenElement() {
+  return document.fullscreenElement || document.webkitFullscreenElement || null
+}
+
+//: 页面级全屏：让图片墙脱离工具栏与页头铺满窗口，状态以 fullscreenchange 为准。
+async function toggleFullscreen() {
+  const wall = wallRef.value
+  if (!wall) return
+  try {
+    if (fullscreenElement()) {
+      if (document.exitFullscreen) await document.exitFullscreen()
+      else if (document.webkitExitFullscreen) document.webkitExitFullscreen()
+    } else if (wall.requestFullscreen) {
+      await wall.requestFullscreen()
+    } else if (wall.webkitRequestFullscreen) {
+      wall.webkitRequestFullscreen()
+    }
+  } catch (error) {
+    //: 浏览器或用户取消全屏时保持原状，不额外提示。
+  }
+}
+
+function onFullscreenChange() {
+  fullscreen.value = fullscreenElement() === wallRef.value
+  //: 全屏元素只剩图片墙，退出按钮在墙内；也顺手关掉可能残留的大图预览。
+  if (!fullscreen.value) viewerOpen.value = false
 }
 
 function selectAllLoaded() {
@@ -464,6 +518,9 @@ function mediaStyle(item) {
 
 onMounted(async () => {
   window.addEventListener('keydown', onKeydown)
+  //: 两套事件都监听：旧 Safari 只发 webkitfullscreenchange。
+  document.addEventListener('fullscreenchange', onFullscreenChange)
+  document.addEventListener('webkitfullscreenchange', onFullscreenChange)
   albumId.value = albumFromQuery()
   const queryPage = pageFromQuery()
   if (queryPage) page.value = queryPage
@@ -473,6 +530,8 @@ onMounted(async () => {
 
 onBeforeUnmount(() => {
   window.removeEventListener('keydown', onKeydown)
+  document.removeEventListener('fullscreenchange', onFullscreenChange)
+  document.removeEventListener('webkitfullscreenchange', onFullscreenChange)
   observer?.disconnect()
 })
 </script>
@@ -555,6 +614,13 @@ onBeforeUnmount(() => {
           <el-icon><Menu /></el-icon>
         </el-radio-button>
       </el-radio-group>
+      <el-button
+        v-if="viewMode === 'masonry' && items.length"
+        :title="t('images.fullscreen')"
+        @click="toggleFullscreen"
+      >
+        <el-icon><FullScreen /></el-icon>
+      </el-button>
     </div>
 
     <div v-if="batchMode" class="bulk-bar">
@@ -648,97 +714,129 @@ onBeforeUnmount(() => {
       </el-button>
     </el-empty>
 
-    <div v-else :class="gridClass">
-      <div
-        v-for="item in items"
-        :key="item.sha"
-        class="image-card"
-        :class="{ 'is-selected': isSelected(item.sha) }"
+    <!--: 图片墙独立成一层：瀑布流可直接把它送进浏览器全屏，图墙铺满窗口。 -->
+    <div
+      v-else
+      ref="wallRef"
+      class="image-wall"
+      :class="{ 'image-wall--fullscreen': fullscreen }"
+    >
+      <button
+        v-if="fullscreen"
+        class="image-wall__exit"
+        type="button"
+        :title="t('images.exitFullscreen')"
+        @click="toggleFullscreen"
       >
-        <el-checkbox
-          v-if="session.authenticated && batchMode"
-          class="image-card__check"
-          :model-value="isSelected(item.sha)"
-          @change="toggleSelect(item)"
-          @click.stop
-        />
-        <div class="image-card__media" :style="mediaStyle(item)" @click="handleCardClick(item)">
-          <video
-            v-if="item.is_video"
-            :src="item.thumb || item.src"
-            muted
-            playsinline
-            preload="none"
+        <el-icon><Close /></el-icon>
+      </button>
+
+      <div :class="gridClass">
+        <div
+          v-for="item in items"
+          :key="item.sha"
+          class="image-card"
+          :class="{ 'is-selected': isSelected(item.sha) }"
+        >
+          <el-checkbox
+            v-if="session.authenticated && batchMode"
+            class="image-card__check"
+            :model-value="isSelected(item.sha)"
+            @change="toggleSelect(item)"
+            @click.stop
           />
-          <img
-            v-else
-            :src="item.thumb || item.src"
-            :alt="item.title || item.filename"
-            loading="lazy"
-            decoding="async"
-          />
-          <span v-if="item.is_video" class="image-card__play" aria-hidden="true" />
-          <div v-if="!batchMode" class="image-card__overlay" @click.stop>
-            <el-button circle :title="t('common.copyLink')" @click="copy(absolute(item.src))">
-              <el-icon><CopyDocument /></el-icon>
-            </el-button>
-            <el-button circle :title="t('common.viewDetail')" @click="openDetail(item)">
-              <el-icon><View /></el-icon>
-            </el-button>
-            <el-button
-              v-if="session.authenticated"
-              circle
-              :title="t('common.delete')"
-              @click="remove(item)"
-            >
-              <el-icon><Delete /></el-icon>
-            </el-button>
+          <div
+            class="image-card__media"
+            :style="mediaStyle(item)"
+            @click="handleMediaClick(item)"
+          >
+            <video
+              v-if="item.is_video"
+              :src="item.thumb || item.src"
+              muted
+              playsinline
+              preload="none"
+            />
+            <img
+              v-else
+              :src="item.thumb || item.src"
+              :alt="item.title || item.filename"
+              loading="lazy"
+              decoding="async"
+            />
+            <span v-if="item.is_video" class="image-card__play" aria-hidden="true" />
+            <div v-if="!batchMode" class="image-card__overlay" @click.stop>
+              <el-button circle :title="t('common.copyLink')" @click="copy(absolute(item.src))">
+                <el-icon><CopyDocument /></el-icon>
+              </el-button>
+              <el-button circle :title="t('common.viewDetail')" @click="openDetail(item)">
+                <el-icon><View /></el-icon>
+              </el-button>
+              <el-button
+                v-if="session.authenticated"
+                circle
+                :title="t('common.delete')"
+                @click="remove(item)"
+              >
+                <el-icon><Delete /></el-icon>
+              </el-button>
+            </div>
           </div>
-        </div>
-        <div class="image-card__meta">
-          <div class="image-card__name">{{ item.title || item.filename }}</div>
-          <div class="image-card__sub">
-            <el-tag v-if="item.is_video" size="small" type="warning" effect="plain">
-              {{ t('common.video') }}
-            </el-tag>
-            <el-tag v-if="item.external" size="small" type="info" effect="plain">
-              {{ t('images.external') }}
-            </el-tag>
-            <el-tag v-if="item.album" size="small" effect="plain">
-              {{ albumName(item.album) }}
-            </el-tag>
-            <el-tag
-              v-if="item.visibility"
-              size="small"
-              type="warning"
-              effect="plain"
-            >
-              {{ item.visibility }}
-            </el-tag>
-            <el-tag
-              v-for="name in (item.tags || []).slice(0, 2)"
-              :key="name"
-              size="small"
-              type="success"
-              effect="plain"
-            >
-              {{ name }}
-            </el-tag>
-            <span v-if="(item.tags || []).length > 2" class="image-card__more">
-              +{{ item.tags.length - 2 }}
-            </span>
+          <!--: 瀑布流只留图片：文件名、相册与标签等元数据只在网格里显示。 -->
+          <div v-if="viewMode === 'grid'" class="image-card__meta">
+            <div class="image-card__name">{{ item.title || item.filename }}</div>
+            <div class="image-card__sub">
+              <el-tag v-if="item.is_video" size="small" type="warning" effect="plain">
+                {{ t('common.video') }}
+              </el-tag>
+              <el-tag v-if="item.external" size="small" type="info" effect="plain">
+                {{ t('images.external') }}
+              </el-tag>
+              <el-tag v-if="item.album" size="small" effect="plain">
+                {{ albumName(item.album) }}
+              </el-tag>
+              <el-tag
+                v-if="item.visibility"
+                size="small"
+                type="warning"
+                effect="plain"
+              >
+                {{ item.visibility }}
+              </el-tag>
+              <el-tag
+                v-for="name in (item.tags || []).slice(0, 2)"
+                :key="name"
+                size="small"
+                type="success"
+                effect="plain"
+              >
+                {{ name }}
+              </el-tag>
+              <span v-if="(item.tags || []).length > 2" class="image-card__more">
+                +{{ item.tags.length - 2 }}
+              </span>
+            </div>
           </div>
         </div>
       </div>
-    </div>
 
-    <div
-      v-if="viewMode === 'masonry' && items.length"
-      ref="loadSentinel"
-      class="load-more-sentinel"
-    >
-      <span v-if="loadingMore">{{ t('common.loading') }}</span>
-      <span v-else-if="!hasMore">{{ t('images.noMore') }}</span>
+      <div
+        v-if="viewMode === 'masonry' && items.length"
+        ref="loadSentinel"
+        class="load-more-sentinel"
+      >
+        <span v-if="loadingMore">{{ t('common.loading') }}</span>
+        <span v-else-if="!hasMore">{{ t('images.noMore') }}</span>
+      </div>
+
+      <!--: 预览层留在图片墙里，页面全屏时大图才不会被 fullscreen 元素挡在外面。 -->
+      <el-image-viewer
+        v-if="viewerOpen"
+        :url-list="viewerList"
+        :initial-index="viewerIndex"
+        hide-on-click-modal
+        @close="viewerOpen = false"
+      />
     </div>
 
     <div v-if="viewMode === 'grid' && total" class="image-pager">
