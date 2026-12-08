@@ -231,6 +231,11 @@ gunicorn 的 worker 数由 `sapic_workers` 控制（默认 4，SQLite 建议 1�
 容器里的 nginx **访问日志和错误日志都关掉**（`access_log off;` / `error_log /dev/null crit;`），
 日志只留应用那份；进程存活与崩溃仍由 supervisor 管理。
 
+官方镜像发布在 Docker Hub：[`staugur/sapic`](https://hub.docker.com/r/staugur/sapic)，
+`latest` 是稳定版、`dev` 对应开发分支，版本 tag 为语义化版本。仓库自带的 `docker-compose.yml`
+默认使用 `staugur/sapic:latest`，同时保留 `build: .`；需要本地构建时执行
+`docker compose up --build`，只想用官方镜像则直接 `docker pull staugur/sapic:latest`。
+
 ```bash
 docker build -t sapic:local .
 docker run -d --name sapic -p 80:80 \

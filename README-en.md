@@ -64,6 +64,10 @@ Single-container Docker (with SQLite):
 docker compose up -d
 ```
 
+The [official image `staugur/sapic`](https://hub.docker.com/r/staugur/sapic) is on Docker Hub —
+`docker pull staugur/sapic:latest`. The command above uses that image by default; add `--build` to
+build from the Dockerfile in this repository instead.
+
 The built-in default secret is long enough to run as-is, but a **public multi-user** deployment should
 replace it (the default is public, so anyone with the source can forge session cookies):
 `SAPIC_SECRET_KEY=$(openssl rand -hex 32) docker compose up -d`.

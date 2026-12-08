@@ -55,6 +55,10 @@ Docker 一行起（单容器 + SQLite）：
 docker compose up -d
 ```
 
+不想从源码构建可以直接用[官方镜像 `staugur/sapic`](https://hub.docker.com/r/staugur/sapic)：
+`docker pull staugur/sapic:latest`；上面的 `docker compose up -d` 默认就是拉这个镜像，
+加 `--build` 才会用仓库里的 Dockerfile 本地构建。
+
 内置默认密钥足够长，不配 `sapic_secretkey` 也能直接跑起来。**公网多用户**部署仍建议换成自己的
 （这个默认值是公开的，知道源码的人可以伪造会话 Cookie）：`SAPIC_SECRET_KEY=$(openssl rand -hex 32) docker compose up -d`。
 完整的安装、反代、容器与集群部署、从 v1 迁移数据见 **[部署与运维](./docs/deploy.md)**。

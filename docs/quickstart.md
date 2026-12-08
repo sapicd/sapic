@@ -13,6 +13,10 @@ docker compose up -d          # single container + SQLite; maps host port 80 int
 [容器与编排](deploy.md)），浏览器打开 `http://<服务器IP>/` 就是站点。
 SQLite 库、上传文件与第三方钩子都在 `sapic-data` 卷里，删容器不丢数据。
 
+仓库自带的 `docker-compose.yml` 默认使用[官方镜像 `staugur/sapic`](https://hub.docker.com/r/staugur/sapic)
+的 `latest` tag；也可以单独 `docker pull staugur/sapic:latest`，或用 `docker compose up --build`
+从源码本地构建。
+
 换成自己的域名、并换掉内置密钥：
 
 ```bash
