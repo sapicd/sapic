@@ -251,7 +251,7 @@ SAPIC_BASE_URL='https://sapic.example.com' docker compose up -d
 # set SAPIC_SECRET_KEY="$(openssl rand -hex 32)" only to manage it yourself
 ```
 
-要 PostgreSQL（多进程/多副本）时在 compose 的 `environment` 里加一行，compose 里不带数据库服务：
+要 PostgreSQL（多进程/多实例）时在 compose 的 `environment` 里加一行，compose 里不带数据库服务：
 
 ```yaml
       sapic_db_url: "postgresql://user:pass@db-host:5432/sapic"
@@ -277,8 +277,8 @@ hostPath 路径与 env 里的密钥/域名；没有 Ingress，Service 是 NodePo
   `supervisorctl restart scheduler` 只重启调度进程、不动 web；`ps -ef`（`procps`）也能看进程。
 - 上传上限有三层，改大小时一起改：nginx `client_max_body_size`（容器内 32m）、
   `sapic_maxupload`（25）、后台 `upload_image_max_size` / `upload_video_max_size`。
-- 本地磁盘存储只能单副本（`Recreate` 策略）；要多副本必须换成对象存储类钩子并给
-  `/app/server/data` 配 RWX 卷。
+- 本地磁盘存储要求 Pod 用 `Recreate` 策略（同一时刻只有一个 Pod 写本地目录）；
+  多 Pod 必须换成对象存储类钩子，本地目录不再共用。
 - 外层 HTTPS 交给宿主机反代或集群外的网关（`kube-sapic.yaml` 只开 NodePort，没有 Ingress），
   并把 `sapic_external_base_url` 设成对外地址，否则图片直链与审核邮件里的登录链接会是内网地址。
   反代/Ingress 侧的请求体上限要 ≥ 32m，改成 Ingress 时记得加
@@ -330,8 +330,8 @@ sapic_db_url=sqlite:////data/sapic/sapic.db
    ① 对应 SDK 已随 `base.txt` 安装，无需额外操作（第三方钩子才要自己装依赖）；
    ② `/admin/hooks` 只负责启用该驱动（存储驱动的凭据不再在这里填）；
    ③ 进 `/admin/backends` 编辑该后端，填写必填项（带 *，如 bucket / 操作员 / 密码 / 加速域名），
-   可用「检查」探测存储桶；④ 把它「上移」到第一位（或把优先级调到最小），之后新上传才会写到它。
-   已有图片按副本所在后端读取，所以仍有副本的后端不允许禁用/删除。
+   可用「检查」探测存储桶；④ 在「后台设置 → 存储」把它选为兜底上传后端，或为用户标签配置分流规则。
+   已有图片按自己的 `images.backend_id` 读取，所以仍有图片在用的后端不允许禁用/删除。
 
 各配置项的完整清单见[配置](config.md)。
 
@@ -384,13 +384,12 @@ systemctl restart sapic        # incremental migrations run at startup
 | 过期清理 | 600s（`sapic_scheduler_purge_interval`） | 删除到期图片的对象与元数据 |
 | 审核扫描 | 300s（`sapic_scheduler_review_interval`） | 调 `moderator` 钩子判定未审的图；无此钩子时直接跳过 |
 | 演示账号改密 | 60s 检查，实际间隔看后台设置 `demo_rotate_interval`（默认每天） | 把指定账号的密码重置回配置值；未开启时直接跳过 |
-| 演示账号清图 | 60s 检查，实际间隔看后台设置 `demo_purge_interval`（默认 30 天） | 独立任务，分批硬删除该账号的图片与副本；未开启时直接跳过 |
-| 后端副本迁移 | 15s 检查任务队列 | 从后台提交、按序执行；每次只领一个任务，目标已有副本的图片自动跳过 |
+| 演示账号清图 | 60s 检查，实际间隔看后台设置 `demo_purge_interval`（默认 30 天） | 独立任务，分批硬删除该账号的图片与对象；未开启时直接跳过 |
 
 - **多 worker 选主**：每个 worker 启动时抢 `server/data/scheduler.lock` 的文件锁（`flock`），
   只有抢到的进程跑调度，其余跳过，所以 `gunicorn -w 4` 不会跑四份。
-- **多副本**：各 Pod 有独立数据卷时锁不共享，会各自跑一份。调度任务本身幂等
-  （清理按行、审核按行原子抢占，迁移任务用条件更新领取），重复执行只是浪费；要严格
+- **多 Pod**：各 Pod 有独立数据卷时锁不共享，会各自跑一份。调度任务本身幂等
+  （清理按行、审核按行原子抢占），重复执行只是浪费；要严格
   单点就在 web 端设 `sapic_scheduler=0`，另起一个 `flask sa scheduler` 的独立 Deployment / systemd 服务。
 - **独立进程跑**（web 让位）：
 

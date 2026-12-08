@@ -465,7 +465,7 @@ onMounted(() => loadUsers(1))
         @selection-change="onSelectionChange"
       >
         <el-table-column type="selection" width="40" />
-        <el-table-column :label="t('users.columnUser')" min-width="230">
+        <el-table-column :label="t('users.columnUser')" width="200">
           <template #default="{ row }">
             <div class="user-cell">
               <span class="user-cell__name" :title="row.username">{{ row.username }}</span>
@@ -479,7 +479,7 @@ onMounted(() => loadUsers(1))
             </div>
           </template>
         </el-table-column>
-        <el-table-column prop="email" :label="t('users.columnEmail')" min-width="170">
+        <el-table-column prop="email" :label="t('users.columnEmail')" width="160">
           <template #default="{ row }">{{ row.email || '-' }}</template>
         </el-table-column>
         <el-table-column :label="t('users.columnLabels')" width="112">
@@ -524,7 +524,7 @@ onMounted(() => loadUsers(1))
         <el-table-column :label="t('users.columnRegisteredAt')" width="162">
           <template #default="{ row }">{{ formatTime(row.created_at) }}</template>
         </el-table-column>
-        <el-table-column :label="t('users.columnQuota')" min-width="150">
+        <el-table-column :label="t('users.columnQuota')" width="110">
           <template #default="{ row }">
             <span :title="t('users.quotaTitle')">{{ quotaText(row) }}</span>
           </template>

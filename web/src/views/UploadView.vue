@@ -96,6 +96,19 @@ const uploadableAlbums = computed(() =>
   ),
 )
 
+//: 顶部下拉留空时走账号设置里的默认相册；把名字写进提示，避免看着像没生效。
+const defaultAlbumName = computed(() => {
+  const id = session.settings.default_album_id
+  if (!id) return ''
+  const album = uploadableAlbums.value.find((item) => String(item.id) === String(id))
+  return album ? albumName(album) : ''
+})
+const albumPlaceholder = computed(() =>
+  defaultAlbumName.value
+    ? t('upload.albumPlaceholderNamed', { name: defaultAlbumName.value })
+    : t('upload.albumPlaceholder'),
+)
+
 //: 文件与链接共用单次上传数量上限。
 function remainingSlots() {
   return Math.max(site.uploadCountLimit - pendingTotal.value, 0)
@@ -105,7 +118,7 @@ function onExceed() {
   ElMessage.warning(t('upload.tooMany', { n: site.uploadCountLimit }))
 }
 
-//: 新加入的文件默认跟随顶部「默认相册」，之后可逐个改成别的相册。
+//: 新加入的文件默认跟随顶部「默认上传相册」，之后可逐个改成别的相册。
 //: on-change 在文件加入时会触发，只在未赋值时写入，避免覆盖用户的逐个选择。
 function onFileChange(file) {
   if (file.albumId === undefined || file.albumId === null) {
@@ -414,7 +427,7 @@ onBeforeUnmount(() => {
         <span class="upload-hero__label">{{ t('upload.defaultAlbum') }}</span>
         <el-select
           v-model="albumId"
-          :placeholder="t('upload.albumPlaceholder')"
+          :placeholder="albumPlaceholder"
           clearable
           style="width: 220px"
         >

@@ -8,7 +8,7 @@ The sapic v2 backend, API-only (the front end is a separate Vue application).
 
 - Python 3.10+
 - One of three databases: **SQLite** (default, zero configuration, single instance only),
-  **PostgreSQL** (recommended for multiple processes / replicas), or **MySQL 8**
+  **PostgreSQL** (recommended for multiple processes / instances), or **MySQL 8**
 
 ## Installing dependencies
 
@@ -106,7 +106,7 @@ gunicorn "sapic:create_app()" -b 0.0.0.0:9514 -w 4 -k gevent --name sapic
 | GET/POST | `/api/v2/albums/<id>/shares` | List / add members (username + `permission` + optional `expires_in`) |
 | PATCH/DELETE | `/api/v2/albums/<id>/shares/<uid>` | Change permission and expiry / remove a member |
 | GET/POST | `/api/v2/backends` | List / create storage backends (admin only) |
-| PATCH/DELETE | `/api/v2/backends/<id>` | Change priority, enable/disable, override configuration per backend / delete (409 while replicas exist) |
+| PATCH/DELETE | `/api/v2/backends/<id>` | Change priority, enable/disable, override configuration per backend / delete (409 while images still use it) |
 | GET | `/api/v2/site` | Public site info (name, background, registration / anonymous upload / plaza switches) |
 | GET | `/api/v2/plaza` | Image plaza (anonymous; 404 when `plaza_enabled` is off) |
 | GET/PUT | `/api/v2/settings` | Read / update site settings (admin only) |
@@ -161,10 +161,10 @@ Image URL (`src`) policy:
   domain (`domain`) when configured; local storage falls back to the proxy, GitHub/Gitee fall back to
   `download_url` (GitHub also falls back to jsDelivr).
 - **Private images** (a private album, or a single image overriding `visibility=private`): always
-  return `/raw/<sha>` and let sapic authorise and serve it; remote replicas are streamed through so
+  return `/raw/<sha>` and let sapic authorise and serve it; remote objects are streamed through so
   the origin address is never exposed.
 - **Backends without a direct URL** (e.g. local storage without `domain`): fall back to `/raw/<sha>`,
-  streaming the local replica with Range support.
+  streaming the local object with Range support.
 - **Caching**: public images use `Cache-Control: public, max-age=31536000, immutable`; private images
   use `private, max-age=31536000, immutable` (browser-only, shared caches must not store them).
 
@@ -182,8 +182,8 @@ and videos are stored as-is.
 Image expiry: pass `expire` in seconds when uploading (`0` or omitted = site default, permanently by
 default) and adjust it later with `expire_at` (a second-level timestamp; `null` clears it) on
 `PATCH /images/<sha>`. Once expired an image is immediately treated as missing (`/raw/<sha>`, details,
-lists and the plaza all 404 or drop it) and is **hard deleted** in the background (object files,
-replicas and the record). The sweep runs throttled during requests (at most one batch every 5 minutes
+lists and the plaza all 404 or drop it) and is **hard deleted** in the background (object files
+and the record). The sweep runs throttled during requests (at most one batch every 5 minutes
 per process) and can also be scheduled through `flask sa purge-expired`. The site settings
 `image_expire_default_days` and `image_expire_max_days` control the default lifetime and the upper
 bound (once the latter is set, permanent images are no longer allowed).
@@ -213,18 +213,17 @@ Image plaza (`GET /api/v2/plaza`, anonymous):
 
 - Done: application factory, Peewee models and the migration framework, health check,
   register/login/password recovery/email verification/OIDC/PAT, upload and serving, image expiry and
-  batch operations, album permissions and share members, storage backend management and replicas, the
-  image plaza, the userscript, SMTP configuration and test email, admin user management, the update
-  check, and third-party hook package installation plus the market.
-- Pending: upload tickets (the model exists but has no API/UI), replica reconciliation and automatic
-  backfill, and the API/UI for user-defined storage backends (the data layer exists as
-  `scope="user"` plus the site switch `allow_user_backends`).
+  batch operations, album permissions and share members, storage backend management (one backend per
+  image), the image plaza, the userscript, SMTP configuration and test email, admin user management,
+  the update check, and third-party hook package installation plus the market.
+- Pending: upload tickets (the model exists but has no API/UI).
 
 Storage backends: enabled storage hooks (`catalog=upload`) automatically add a `storage_backends` row
-at startup and whenever a backend is resolved; credentials come from the hook configuration and can be
-overridden per backend. Uploads go to the enabled backend with the lowest `priority`; a backend that
-still holds replicas cannot be disabled or deleted, and deleting the last row of a driver is the same
-as disabling that hook (otherwise the next sync recreates it).
+at startup and whenever a backend is resolved; credentials are configured on the backend row. Uploads
+follow the user-tag route, otherwise the administrator's `upload_backend_id`; each image is written to
+and read from that single backend. A backend used as the fallback or still holding images cannot be
+disabled or deleted, and deleting the last row of a driver is the same as disabling that hook
+(otherwise the next sync recreates it).
 
 ## Tests
 

@@ -11,7 +11,7 @@ sapic 的插件叫**钩子（hook）**：一个 Python 模块或包，被核心�
 | `__catalog__` | kind | 必需函数 | 作用 | 核心落点 |
 | --- | --- | --- | --- | --- |
 | `auth` | `provider` | `oidc_authorize_url`、`oidc_exchange` | 第三方登录 | `views/auth.py` 的 `/auth/oidc/<name>` |
-| `upload` | `driver` | `upimg_save`（`upimg_delete` 可选，私有桶还要 `upimg_url`） | 对象存储驱动 | `libs/storage.py` 的上传/副本/删除 |
+| `upload` | `driver` | `upimg_save`（`upimg_delete` 可选，私有桶还要 `upimg_url`） | 对象存储驱动 | `libs/storage.py` 的上传/读取/删除 |
 | `processor` | `processor` | `upimg_stream_processor` | 上传前改写数据 | `libs/images.process_stream` |
 | `mail` | `mail` | `send_mail`（`mail_ready` 可选，报告配置是否完整） | 邮件发送通道 | `libs/mail.py`（配置完整时优先于 SMTP） |
 | `moderator` | `moderator` | `review_image` | 内容审核（鉴黄等）：先发后审，**只拦不删** | `libs/review.py` 的扫描（`flask sa review-pending`） |

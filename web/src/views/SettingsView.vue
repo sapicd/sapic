@@ -6,7 +6,7 @@ import { api, errorMessage } from '@/api/client'
 import AvatarCropper from '@/components/AvatarCropper.vue'
 import HookSlot from '@/components/hook/HookSlot.vue'
 import { hookText } from '@/components/hook/text'
-import { LOCALES, locale, setLocale, t } from '@/i18n'
+import { LOCALES, locale, resetLocale, setLocale, t } from '@/i18n'
 import { useSessionStore } from '@/stores/session'
 import { useSiteStore } from '@/stores/site'
 import { albumName } from '@/utils/album'
@@ -168,8 +168,15 @@ function syncPrefs() {
 async function savePrefs() {
   savingPrefs.value = true
   try {
+    //: session.settings 会在保存时被替换，先记下账号原先是否指定了语言。
+    const hadAccountLocale = Boolean(session.settings.locale)
     await session.saveSettings({ ...prefs })
-    if (prefs.locale) setLocale(prefs.locale)
+    if (prefs.locale) {
+      setLocale(prefs.locale)
+    } else if (hadAccountLocale) {
+      //: 清空账号语言时连本机覆盖一起去掉，否则刷新后又被旧值读回来。
+      resetLocale()
+    }
     ElMessage.success(t('settings.prefsSaved'))
   } catch (error) {
     ElMessage.error(errorMessage(error, t('albums.saveFailed')))

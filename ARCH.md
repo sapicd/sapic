@@ -9,7 +9,8 @@
   Vue 3 SPA，两者通过 HTTP 同源交互，生产环境由同一个 nginx 站点提供服务。
 - **Peewee ORM + 真实数据库**（PostgreSQL / MySQL / SQLite 三选一），不再像 v1 那样以 Redis 为主存储。
   Redis 只在显式配置 `sapic_redis_url` 时用作 `/raw` 的可选解析缓存，不配也能运行（多 worker 各缓存各的）。
-- **存储后端插件化**：图片落到哪个后端由「驱动钩子 + backend 配置 + 副本」决定，新增驱动不需要改核心代码。
+- **存储后端插件化**：图片落到哪个后端由「用户标签分流 + 管理员指定的兜底后端 + 驱动钩子」决定，
+  每张图片只写一个后端，新增驱动不需要改核心代码。
 - 当前版本：`server/sapic/version.py` 的 `__version__`。
 
 ## 2. 运行时组件
@@ -55,7 +56,7 @@ server/sapic/
 │   ├── users.py       注册、认证、OIDC 建号、资料、purge_user
 │   ├── albums.py      相册、默认/系统相册、共享授权
 │   ├── images.py      图片生命周期：创建、查询、可见性、删除、远程抓取
-│   ├── storage.py     backend 解析、驱动调用（upimg_save / upimg_delete）、副本
+│   ├── storage.py     backend 解析、驱动调用（upimg_save / upimg_delete）、直链
 │   ├── hook.py        HookManager：清单聚合、插槽渲染、动作、数据集、热加载
 │   ├── hook_pkg.py    第三方钩子包（pip install --target / 市场列表 / 卸载）
 │   ├── release.py     后台版本更新检测（GitHub release + 进程内缓存）
@@ -112,6 +113,58 @@ server/sapic/
 拼接的模板规则与 `ErrorCode` 级兜底，所以**新增或修改后端 `ApiError` 文案时要同步这个文件**，
 否则界面只能显示按 `code` 兜底的中文（丢失细节，但不会漏英文）。
 
+### 上传接口流程
+
+`POST /api/v2/upload` 是图片新增的唯一入口（浏览器、PicGo / uPic / Typora / ShareX 等客户端都走它），
+头像接口走同一套 `create_image`：
+
+```
+客户端 ──POST /api/v2/upload──▶ views/uploads.py
+                                   │  multipart: file 或 url（二选一）
+             ┌─────────────────────┼─────────────────────┐
+             ▼                     ▼                     ▼
+        upload_enabled        scope=upload / 会话      账号状态
+        冻结检查              匿名开关                 上传权限
+             └─────────────────────┼─────────────────────┘
+                                   ▼
+                       file 直读 或 url 服务端抓取
+                    download_image（直连优先，失败才用代理）
+                                   ▼
+                   后缀白名单 → 大小上限 → 标签配额
+                                   ▼
+                 album_id → can_write；否则令牌相册 / 默认相册
+                                   ▼
+                             create_image
+                 清洗文件名 → 剥 EXIF/XMP → imgproc 处理
+                 → 探测宽高 → sha / object_key
+                                   ▼
+                       resolve_upload_backend
+                    （标签分流 → upload_backend_id）
+                                   ▼
+                    save_object → HookManager.upimg_save
+                                   ▼
+                       存储驱动钩子 → 本地目录 / 对象存储
+                                   ▼
+                     db.atomic(): Image.create(...)
+                 （对象先落盘；DB 失败时补偿 upimg_delete）
+                                   ▼
+                    201 OK { image: serialize_image(...) }
+                    src 按 link_mode 给直链或 /raw/<sha>
+```
+
+要点：
+
+- **两条输入路径**：`file` 直接读 multipart 字节；`url` 由服务端用 `download_image` 抓取，
+  先直连、抓不到才用 `upload_fetch_proxy`（默认仅管理员，可按用户标签开放；匿名恒直连），
+  这条路径保留公网地址校验（`allow_private=False`），与 `/raw` 的读取校验不同。
+- **校验顺序**：站点冻结 → 鉴权/匿名 → 取字节 → 后缀与大小 → 标签配额 → 相册归属 → 有效期。
+  单文件大小按图片/视频分别取上限，进程级 `MAX_CONTENT_LENGTH` 是整请求硬门槛。
+- **单后端写入**：`resolve_upload_backend` 先看 `label_backend_map` 标签分流，再回落管理员指定的
+  `upload_backend_id`；命中多个不同后端或目标不可用直接拒绝（403 / 503），不做优先级回退，
+  也不再异步补副本（见第 6 节）。
+- **一致性**：对象写入成功才写 `images` 行；DB 写入失败时尽力调用 `upimg_delete` 补偿，
+  避免留下孤儿对象。写入后再由 `serialize_image` 按 `link_mode` 生成对外 `src`。
+
 ## 5. 数据模型
 
 | 表 | 作用 | 关键点 |
@@ -120,10 +173,8 @@ server/sapic/
 | `user_settings` | 个人设置 | `(user, key)` 唯一 |
 | `albums` | 相册 | `owner_id` 可空（系统相册）；`is_default` 标记兜底相册；`visibility` / `plaza` |
 | `album_shares` | 相册共享 | `(album, grantee)` 唯一，`permission` = `read`/`write`，`expires_at` 过期即失效 |
-| `images` | 图片元数据 | `sha` 是公开标识；`width`/`height` 为上传时从文件头解析的像素尺寸；`visibility` 为空表示跟随相册；`plaza` 三态；`source_url` 非空表示外链登记（不下载、无副本）；`expire_at` 为空表示永久，到期即视为不存在并被硬删除；软删除用 `status`/`deleted_at` |
-| `storage_backends` | 存储后端实例 | `hook_name` 指向驱动钩子；`scope` = `system`（管理员维护默认存储）/`user`（用户自定义，`owner_id` 非空）；`priority` 越小越优先；`visibility` = `public`（直链）/`private`（私有桶，经 `/raw` 签名转发） |
-| `user_backends` | 用户可用后端 | 授权 + 个人排序；无授权记录表示不限制 |
-| `image_backends` | 副本 | 一张图在一个后端一条记录，`object_key` 用于删除 |
+| `images` | 图片元数据 | `sha` 是公开标识；`width`/`height` 为上传时从文件头解析的像素尺寸；`backend_id` / `object_key` / `object_url` / `etag` / `store_state` 记录唯一对象的位置与写入状态；`visibility` 为空表示跟随相册；`plaza` 三态；`source_url` 非空表示外链登记（不下载、无对象）；`expire_at` 为空表示永久，到期即视为不存在并被硬删除；软删除用 `status`/`deleted_at` |
+| `storage_backends` | 存储后端实例 | `hook_name` 指向驱动钩子；`scope` = `system`（管理员维护默认存储，兼容旧值 `global`）；`priority` 只在自动挑选兜底后端时使用；`visibility` = `public`（直链）/`private`（私有桶，经 `/raw` 签名转发） |
 | `api_tokens` | PAT | 只存 `token_hash`，`scopes` 为 JSON 数组 |
 | `upload_tickets` | 上传票据 | 结构已就绪，接口尚未开放 |
 | `settings` | 站点设置 | `key` 唯一，值为 JSON |
@@ -135,7 +186,7 @@ server/sapic/
 `v010 user_status_reason`、`v011 storage_visibility`。
 新增结构变更必须追加幂等迁移，不要直接改线上表。
 
-## 6. 存储与副本
+## 6. 存储与单后端对象
 
 - 驱动 = `hooks/` 下的模块（`up2local` / `up2github` / `up2gitee` / `up2qiniu` / `up2upyun`），
   必须实现 `upimg_save(filename, stream, upload_path, backend)` 与 `upimg_delete(...)`；
@@ -197,9 +248,10 @@ server/sapic/
   早期版本存在 `hooks_config` 里的值会在同步时搬进后端行，`driver_backend()` 仍保留「后端覆盖钩子默认值」
   的合并逻辑以兼容旧配置。管理接口 `GET/POST/PATCH/DELETE /api/v2/backends`（`views/backends.py`，
   仅管理员）负责改优先级、启停、单独配置与删除。
-- 写入目标是「启用的后端里 `priority` 最小者」；读图按副本所在后端回退。因此仍有副本的后端不许
-  禁用/删除（409），也不许把最后一个启用后端关掉；删掉某驱动的最后一行等价于停用该钩子，
-  否则下次同步会把它建回来。
+- 写入目标由 `resolve_upload_backend` 决定（标签分流优先，否则 `upload_backend_id`）；`priority`
+  只在全新安装或兜底后端被删时自动挑选一个后端。读图只认图片自己的 `images.backend_id`，
+  不跨后端回退。因此被设为兜底或仍有图片在用的后端不许禁用/删除（409），也不许把最后一个
+  启用后端关掉；删掉某驱动的最后一行等价于停用该钩子，否则下次同步会把它建回来。
 
 ## 7. 权限模型（相册为维度）
 
@@ -285,11 +337,11 @@ server/sapic/
 | 新增邮件通道 | `__catalog__="mail"` + `send_mail(config, to, subject, body)`（可选 `mail_ready(config)` 报告配置是否完整），启用并配好后优先于 SMTP；见 `libs/mail.py` |
 | 新增后台界面块 | 钩子 `slot_admin_*` 返回节点树 |
 | 新增后台动作 | 钩子 `action_<name>`，涉及路径/凭据的标 `scope: "admin"` |
-| **用户自定义存储（预留口子）** | 数据层已就绪：`storage_backends` 写 `scope="user"` + `owner`；`list_backends()` 已按归属过滤并支持 `UserBackend.priority` 覆盖；开关是 `allow_user_backends`。新接口只需在 `views/` 加用户端 CRUD（创建时固定 `scope="user"`、`owner=当前用户`，配置走 `libs/storage.clean_backend_config` + 必填校验），前端复用 `BackendsView` 的字段渲染即可 |
+| **用户自定义存储** | 已移除：`_v023_single_backend` 迁移删除了 `user_backends` 表与 `allow_user_backends` / `user_backend_limit` 设置，后端只由管理员在后台维护（系统级） |
 
 ## 12. 已知限制
 
-- 多副本是**上传时一次性扇出**：主后端同步、其余异步，失败只标 `image_backends.state=failed`。
+- 单后端写入，不做多副本扇出：每张图片只归属一个 `StorageBackend`，标签分流命中多个后端会直接拒绝。
   历史图片不会自动回填到新加的后端，也没有 CRC/存在性对账与自动修复。
 - 上传票据（Upload Ticket）接口仍在待实现列表；存储后端已可管理，但还没有「按用户分配后端」的 UI。
 - 钩子目前是「声明即信任 + 词表清洗」，没有签名校验。

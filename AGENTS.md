@@ -289,13 +289,14 @@ ShareX 等的逐项配置见 `docs/usage.md`。**不要再为老客户端补第�
   的 `check_upload_limits` / `anonymous_upload_allowed`，上传视图直接复用，不要各写一套。
 - **站点冻结上传**：设置 `upload_enabled`（默认开）关闭后 `POST /upload` 一律 403，判断在
   `views/uploads.py` 的最前面（`libs/images.uploads_enabled()`）。它只管**新增**，已有图片的访问、
-  编辑、删除与后台补副本/过期清理都不受影响——不要把这层判断挪进 `create_image` / `save_object`。
+  编辑、删除与过期清理都不受影响——不要把这层判断挪进 `create_image` / `save_object`。
 - **迁移脚本** `tools/migrate_v1_to_v2.py`：读 v1 Redis（`picbed:accounts` / `account:<u>` /
-  `index:global` / `image:<sha>` + TTL），写 `users`/`albums`/`images`/`image_backends`。必须保持
+  `index:global` / `image:<sha>` + TTL），写 `users`/`albums`/`images`。必须保持
   幂等（用户按 username、相册按 `(owner,name)`、图片按 sha 去重）、支持 `--dry-run`、保留 v1 sha
   （`/raw/<sha>` 是已发布的链接）、文件走 `save_object` 重传而不是搬目录；v1 的 `src` 已在主后端
-  公开域名下时改为**原地采纳**（`src_object_key` + `--v1-src-prefix`，登记 `ok` 副本、不重传，
-  删除仍会删 bucket 对象），只有字节真的没了才登记 `source_url` 外链。改表结构时同步检查这个脚本的字段映射。
+  公开域名下时改为**原地采纳**（`src_object_key` + `--v1-src-prefix`，把 `backend_id` / `object_key`
+  直接写在 `images` 行上、不重传，删除仍会删 bucket 对象），只有字节真的没了才登记 `source_url`
+  外链。改表结构时同步检查这个脚本的字段映射。
 
 ## 站点设置
 
@@ -381,7 +382,7 @@ ShareX 等的逐项配置见 `docs/usage.md`。**不要再为老客户端补第�
   `paginate_page` + `total`，后台可跳页；不带 `page` 仍是游标模式），PATCH 可改 `status` 与 `is_admin`；
   禁用/拒绝会自增 `session_version` 让既有会话失效，且管理员不能改自己的状态或撤销自己的管理员权限、
   也不能删除自己。DELETE 走 `libs/users.purge_user`：**硬删除**（用户名与图片 sha 要能被重新占用），
-  连带删除其相册、图片与副本（副本先调 `upimg_delete` 清文件）、PAT、上传票据、用户设置与个人存储后端；
+  连带删除其相册、图片（对象先调 `upimg_delete` 清文件）、PAT、上传票据与用户设置；
   别人上传到其相册的图片会移回上传者自己的默认相册
 - 注册审核：`register_review` 开时新账号是 `-1`，PATCH `{status: -2, reason}` 记录拒绝理由到
   `users.status_reason`（迁移 v010，换成其他状态自动清空）。只有「待审核 → 通过/拒绝」这一跳才发
@@ -472,11 +473,11 @@ ShareX 等的逐项配置见 `docs/usage.md`。**不要再为老客户端补第�
   `raw-proxy` / `raw-jump` 模式是 `/raw/<sha>?thumb=1`，由 `/raw` 把 `config.thumb_suffix`
   （七牛 `?imageView2/2/w/400`、又拍 `!/fw/400`，裸查询串自动补 `?`，
   `libs/storage.thumb_suffix`）追加到源地址上再代理或 302；
-  `direct` 模式是 `src` + 后缀。仅当主副本是公开直链且不是视频时才有值——`src` 与 `tpl` 永远是
+  `direct` 模式是 `src` + 后缀。仅当对象直链公开且不是视频时才有值——`src` 与 `tpl` 永远是
   原图，**不要把后缀拼进 `src`**，否则分享出去的地址会被永久缩小。配置项在驱动
   `config_schema` 里声明（`up2qiniu` / `up2upyun` 已有），本地存储、GitHub/Gitee 没有图片处理能力，
   不要给它们加这个字段。
-- 外链登记（`images.source_url`，`POST /images/import`）不下载文件、不写副本：`raw-proxy`
+- 外链登记（`images.source_url`，`POST /images/import`）不下载文件、不写对象：`raw-proxy`
   与 `raw-jump` 下 `src` 都是 `/raw/<sha>`（前者由 sapic 转发源站，后者 302 到源站），
   `direct` 模式下公开图的 `src` 直接是源站地址；私有图一律经 `/raw/<sha>` 转发。删除只删元数据。
   批量操作走 `POST /images/batch/delete` 与
@@ -489,7 +490,7 @@ ShareX 等的逐项配置见 `docs/usage.md`。**不要再为老客户端补第�
 - 图片有效期（`images.expire_at`，`NULL` = 永久）：上传传 `expire`（秒，v1 同语义），
   `PATCH /images/<sha>` 传 `expire_at`（绝对时间戳，`null` 取消）。**到期即视为不存在**——
   `/raw`、详情、列表、广场、相册计数统一走 `models.image.live_condition()`（`status=enabled`
-  且未过期），不要只判断 `status`。清理任务 `libs.images.purge_expired` 硬删除副本与记录
+  且未过期），不要只判断 `status`。清理任务 `libs.images.purge_expired` 硬删除对象与记录
   （过期不是软删），由 `before_request` 节流兜底（每进程 5 分钟、单批 200 张）+ 运维命令
   `flask sa purge-expired`。站点设置 `image_expire_default_days`（未指定时的默认寿命）与
   `image_expire_max_days`（上限，`0` 不限制）均为 0 时表示永久；上限生效后不再允许永久图片。
@@ -550,7 +551,7 @@ __state__ = "enabled"       # enabled / disabled
 - `moderator` 类钩子（`__catalog__="moderator"` + `review_image(image, config=None)`，返回
   `{code, verdict, message}`）只做内容审核：**先发后审**，由 `flask sa review-pending` 扫描
   `review_state IS NULL` 的**公开图**（私有图不送审，第三方也拿不到鉴权直链），**不在上传路径里**；
-  `image["url"]` 优先 `sapic_external_base_url + /raw/<sha>`，未配置时回退到外链或公开副本直链；
+  `image["url"]` 优先 `sapic_external_base_url + /raw/<sha>`，未配置时回退到外链或公开对象直链；
   `block` 只写 `review_state`（不删行、不删对象），本人与管理员仍可看。管理员在后台「审核队列」页
   （`/admin/review`，`views/review.py` + `web/src/views/ReviewView.vue`）复核，逐张或批量
   （`POST /api/v2/review/batch`）放行或 `purge` 物理删除。站点设置 `review_auto_purge`（默认关）
@@ -660,13 +661,11 @@ __state__ = "enabled"       # enabled / disabled
 
 ## 已知技术债（改动时注意）
 
-- 存储后端已可管理（`/api/v2/backends` + `/admin/backends`）：上传同步写 `priority` 最小的启用后端，
-  其余启用的后端由后台线程池异步补副本（站点设置 `storage_replica`，默认开；失败只记在副本行上，
-  不影响上传）。**副本对账/自动补建**（新增后端后回填历史图片、CRC 校验）仍未实现
-- 用户自定义存储（`storage_backends.scope="user"` + `owner`）的**数据与解析层已就绪**
-  （`list_backends()` 按归属过滤、`UserBackend.priority` 覆盖、站点开关 `allow_user_backends`），
-  但用户端 CRUD API/UI 未实现；管理员后台只管理 `scope="system"` 的行。上传票据（Upload Ticket）
-  仍在待实现列表
+- 存储后端已可管理（`/api/v2/backends` + `/admin/backends`）：上传按用户标签分流，否则写管理员
+  指定的 `upload_backend_id`；每张图片只写一个后端，不做副本扇出或异步补建。新增后端不会回填
+  历史图片，也没有 CRC 对账
+- 用户自定义存储已移除：单后端迁移删除了 `user_backends` 表与 `allow_user_backends` /
+  `user_backend_limit` 设置，后端只由管理员维护。上传票据（Upload Ticket）仍在待实现列表
 - 钩子的插槽/动作目前是「声明即信任」+ 词表清洗，暂无插件市场与签名校验
 
 ## 编码前思考

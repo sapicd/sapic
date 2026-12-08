@@ -28,6 +28,7 @@ const mode = ref('file')  // 'file' | 'url'
 const urlInput = ref('')
 const urlLoading = ref(false)
 const urlCrossOrigin = ref(false)  // CORS 阻止时显示直传按钮
+const urlLoaded = ref(false)  // 当前图片来自 URL 且未裁剪，保存时可直接提交链接
 
 const baseScale = computed(() => {
   if (!picture.value) return 1
@@ -72,6 +73,7 @@ function onFileChange(event) {
     ElMessage.warning(t('settings.avatarSelectFile'))
     return
   }
+  urlLoaded.value = false
   if (imageUrl.value) URL.revokeObjectURL(imageUrl.value)
   imageUrl.value = URL.createObjectURL(file)
   const next = new Image()
@@ -129,12 +131,12 @@ async function onLoadUrl() {
   zoom.value = 1
   offset.x = 0
   offset.y = 0
+  urlLoaded.value = true
   urlLoading.value = false
 }
 
 //: CORS 阻止裁剪时走直传：把 URL 发给后端，由后端下载后设为头像。
-async function uploadUrlDirect() {
-  const url = urlInput.value.trim()
+async function uploadUrlDirect(url = urlInput.value.trim()) {
   if (!url) return
   const form = new FormData()
   form.append('url', url)
@@ -182,6 +184,7 @@ function reset() {
   mode.value = 'file'
   urlInput.value = ''
   urlCrossOrigin.value = false
+  urlLoaded.value = false
 }
 
 function close() {
@@ -192,6 +195,10 @@ async function confirm() {
   if (!picture.value) {
     ElMessage.warning(t('settings.avatarSelectFirst'))
     return
+  }
+  //: URL 图片未经裁剪时直接提交链接，省掉前端重绘与文件上传。
+  if (urlLoaded.value && zoom.value === 1 && offset.x === 0 && offset.y === 0) {
+    return uploadUrlDirect(imageUrl.value)
   }
   const canvas = document.createElement('canvas')
   canvas.width = OUTPUT
@@ -310,9 +317,6 @@ async function confirm() {
         >
           {{ $t('settings.avatarClickToSelect') }}
         </button>
-        <div v-else class="avatar-crop__empty">
-          {{ $t('settings.avatarClickToSelect') }}
-        </div>
       </div>
 
       <el-slider

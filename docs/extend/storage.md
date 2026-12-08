@@ -1,7 +1,7 @@
 # 存储驱动（`catalog = "upload"`）
 
 存储驱动只做一件事：**把一段字节写到某个对象存储，并告诉核心它落在哪**。
-优先级、多副本、可见性、有效期、删除时机全部由 `sapic/libs/storage.py` 决定，
+写入后端的选择、可见性、有效期、删除时机全部由 `sapic/libs/storage.py` 决定，
 驱动不要自己维护这些。
 
 ## 契约
@@ -17,7 +17,7 @@ def upimg_url(save_result, filename="", backend=None, expires=300) -> dict      
 | 函数 | 必需 | 说明 |
 | --- | --- | --- |
 | `upimg_save` | ✅ | 写入对象。`stream` 是 `bytes`（也可能是带 `read()` 的文件对象，两种都要兼容）。 |
-| `upimg_delete` | 建议 | 删除一个副本。**不要抛异常**，失败返回 `{"code": 1, "message": ...}`；缺失时副本删不掉，`warnings` 会提示。 |
+| `upimg_delete` | 建议 | 删除一个对象。**不要抛异常**，失败返回 `{"code": 1, "message": ...}`；缺失时对象删不掉，`warnings` 会提示。 |
 | `upimg_url` | 私有桶必需 | 签发临时读地址，见下文「私有桶」。只在后端 `visibility=private` 时被调用。 |
 
 `upimg_save` 的参数：
@@ -38,8 +38,8 @@ def upimg_url(save_result, filename="", backend=None, expires=300) -> dict      
 
 | 键 | 必需 | 说明 |
 | --- | --- | --- |
-| `code` | ✅ | `0` 成功；非 0 失败，上传请求随之失败（主后端）或记 `state=failed`（副本） |
-| `message` | | 失败原因（英文），写进 `image_backends.last_error` |
+| `code` | ✅ | `0` 成功；非 0 失败，上传请求随之失败 |
+| `message` | | 失败原因（英文），写进 `images.store_error`；驱动异常细节只进日志，响应给通用消息 |
 | `path` | ✅ | 对象键，删除时用它定位 |
 | `src` | | 可直接访问的绝对地址。只在桶**公有读**且配了域名时返回；省略（或不配域名）就由 sapic 的 `/raw/<sha>` 输出。私有桶不要返回它 |
 | `size` | | 字节数，缺省用上传长度的值 |
@@ -53,13 +53,13 @@ def upimg_url(save_result, filename="", backend=None, expires=300) -> dict      
 
 1. 在后台启用钩子（`PATCH /api/v2/hooks/<name>`）后，`sync_backends()` 会自动创建一条
    `scope=system` 的后端行，所以「启用驱动」就是唯一的必要动作。
-2. 后台「存储后端」页可以再建多个实例（不同桶/目录）、单独配置、启停；图片只归属
-   `upload_backend_id` 指定的那一个后端，不再按 `priority` 自动择优或补副本。
+2. 后台「存储后端」页可以再建多个实例（不同桶/目录）、单独配置、启停；兜底写入目标由
+   `upload_backend_id` 指定，不再按 `priority` 自动择优，也不补副本。
 3. 上传只写这一个后端，成功后才返回；读取也只认 `images.backend_id` 指向的行。
 4. 站点设置 `label_backend_map` 可以按用户标签覆盖默认后端：命中的账号只写指定后端；
    命中多个不同后端、或目标后端被禁用 / 删除 / 驱动未启用时直接拒绝上传，
-   不回落默认后端。它只作用于新上传，读取仍按图片登记的副本回退。
-5. 删除图片、过期清理都会对每个副本调用 `upimg_delete`；后端仍持有副本时不允许删除该后端。
+   不回落默认后端。它只作用于新上传，已有图片与链接不变。
+5. 删除图片、过期清理都会对该图片的对象调用 `upimg_delete`；仍有图片在用的后端不允许删除。
 
 配置表单字段来自 `hook_manifest()` 的 `config_schema`，`required: true` 没填时后台标
 「待配置」、建后端行会 400。驱动可以把「检查连通性」做成 `scope: "admin"` 的 action，
@@ -92,7 +92,7 @@ def upimg_url(save_result, filename="", backend=None, expires=300) -> dict      
 
 | 键 | 必需 | 说明 |
 | --- | --- | --- |
-| `code` | ✅ | `0` 成功；非 0 视为该副本不可读（会尝试下一个） |
+| `code` | ✅ | `0` 成功；非 0 视为该对象不可读（该图返回 404，不回退其它后端） |
 | `message` | | 失败原因（英文，只写日志） |
 | `url` | ✅ | 临时可读地址；可以是 CDN 地址、签名 URL，或对象存储的 REST 源站地址 |
 | `headers` | | 转发时必须追加的请求头。不能把凭据放进 URL 的存储（又拍的 `Authorization` + `Date`）靠它 |
@@ -101,30 +101,11 @@ def upimg_url(save_result, filename="", backend=None, expires=300) -> dict      
 
 - 后端选 `private` 但驱动没实现 `upimg_url`，建/改后端直接 400
   （`driver cannot read private objects: missing upimg_url`），后台「访问方式」里的该选项也会置灰。
-- `up2local` 例外：本地副本由 `send_file` 直接读盘，不需要 `upimg_url`，可以设 `private`。
+- `up2local` 例外：本地对象由 `send_file` 直接读盘，不需要 `upimg_url`，可以设 `private`。
 - `visibility` 默认 `public`；本次升级前的存量后端行由迁移 `v011` 一次性回填为 `public`，行为不变。
 - 转发目标是服务端产生的地址，因此 `/raw` 调用 `open_remote(..., allow_private=True)`：自建 MinIO
   在 `10.x`/`192.168.x` 也能读。用户提交的 URL（URL 上传、外链登记）仍然走公网校验，二者不可混用。
-- 私有桶会**失去 CDN 直链**：公开图也要过 sapic，按需给公开图单独建一个 `public` 后端并调高优先级。
-
-## 后台跨后端迁移
-
-管理员在后台「存储」里可对单个后端提交迁移（`POST /api/v2/backends/<id>/migrate`），
-把该后端上 `ok` 状态的副本写到目标后端。接口只入队并返回任务 id，实际读写由后台调度器
-执行（默认 15s 检查一次队列），页面通过 `GET /api/v2/backends/migrations/<id>` 轮询进度。
-**默认只复制、不删源站**：源对象与源副本行都保留，方便先验证目标站；确认无误后回到对话框
-勾选「迁移完成后删除源站副本」再提交一次，才会清空源站。
-
-- 幂等：目标已有 `ok` 副本的图片自动跳过，重复提交同一组后端会复用未完成的任务；
-  任务由调度器用条件更新原子领取，同一任务不会被两个进程跑两遍。失败的图留在源站，下次可重试。
-- 复制模式：逐条读源字节写入目标，在目标新建副本行（`object_key` 采用目标驱动返回的
-  `path`），源副本行原样保留、仍为 `is_primary`；写失败只跳过该图，源不动。
-- 删除模式：已有其它健康副本的图直接删源对象与源副本行；唯一副本先写目标成功、
-  再删源对象，最后把副本行改挂到目标，全程不会让图片失去最后一个副本。删源失败时
-  保留源行并计入失败，下次任务会重试，不会留下无人认领的源对象。
-- 文件名与目录沿用源 `object_key` 的 basename/dirname，但最终 key 由目标驱动的
-  `basedir` 规则生成，不同驱动间可能有差异（如又拍 key 带前导 `/`、缤纷云不带）。
-- 图片对外链接 `/raw/<sha>` 不变。
+- 私有桶会**失去 CDN 直链**：公开图也要过 sapic。若需要公开图直链，应使用 `public` 后端。
 
 内置驱动的实现方式可以直接参照：
 
@@ -234,7 +215,7 @@ def upimg_delete(sha, upload_path, filename, basedir, save_result, backend=None,
     try:
         _client(config).delete_object(Bucket=config["bucket"], Key=key)
     except Exception as exc:
-        #: never raise on failure: the core reads code, and raising aborts sibling replica deletes.
+        #: never raise on failure: the core reads ``code`` from the result.
         return {"code": 1, "message": str(exc)}
     return {"code": 0}
 ```

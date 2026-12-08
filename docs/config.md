@@ -90,7 +90,7 @@ cd server && ../.venv/bin/python -c "import json; from sapic.basis.conf import l
   账号不存在、或目标恰好是管理员时跳过——后者是为了避免把后台锁死。它不会创建账号；
   密码读取只回掩码，把掩码原样回传表示不改。
 - 图片清理是另一个独立任务，复用同一个用户名：`demo_purge_enabled` 打开后按
-  `demo_purge_interval`（默认 30 天）硬删除该账号最多 100 张图片及全部存储副本，
+  `demo_purge_interval`（默认 30 天）硬删除该账号最多 100 张图片及其存储对象，
   下次执行继续清理剩余的。改密与清图互不触发，可以各自设定频率。
 - `site_announcement`（全站公告）只解析三种排版：`**加粗**`、`[文字](https://链接)`、
   空行分段（单换行也换行）。链接只认 `http(s)://` 与 `mailto:`，其余写法按原文显示；

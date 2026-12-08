@@ -15,6 +15,11 @@ export const LOCALES = [
 const CATALOGS = { zh, en }
 const STORAGE_KEY = 'sapic_locale'
 
+function detectBrowser() {
+  const language = String(navigator.language || '').toLowerCase()
+  return language.startsWith('zh') ? 'zh' : 'en'
+}
+
 function detect() {
   try {
     const saved = localStorage.getItem(STORAGE_KEY)
@@ -22,8 +27,7 @@ function detect() {
   } catch (error) {
     //: 隐私模式下 localStorage 可能直接抛错，忽略即可。
   }
-  const language = String(navigator.language || '').toLowerCase()
-  return language.startsWith('zh') ? 'zh' : 'en'
+  return detectBrowser()
 }
 
 export const locale = ref(detect())
@@ -41,6 +45,27 @@ export function setLocale(code) {
     //: 存不进去只影响下次打开，不影响本次切换。
   }
   document.documentElement.lang = code === 'zh' ? 'zh-CN' : 'en'
+}
+
+//: 清空账号语言时连本机覆盖一起去掉，让「跟随浏览器」在刷新后也成立。
+export function resetLocale() {
+  locale.value = detectBrowser()
+  try {
+    localStorage.removeItem(STORAGE_KEY)
+  } catch (error) {
+    //: 清不掉时本次仍按浏览器语言显示，只是下次打开还会读到旧值。
+  }
+  document.documentElement.lang = locale.value === 'zh' ? 'zh-CN' : 'en'
+}
+
+//: 右上角切换过的语言属于本机选择，刷新时不应被账号偏好覆盖。
+export function hasSavedLocale() {
+  try {
+    const saved = localStorage.getItem(STORAGE_KEY)
+    return Boolean(saved && CATALOGS[saved])
+  } catch (error) {
+    return false
+  }
 }
 
 //: 首次进入时把 <html lang> 与默认语言对齐，避免屏幕阅读器读错语言。

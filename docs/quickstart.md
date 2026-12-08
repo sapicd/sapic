@@ -20,7 +20,7 @@ SAPIC_BASE_URL='https://img.example.com' \
 SAPIC_SECRET_KEY="$(openssl rand -hex 32)" docker compose up -d
 ```
 
-端口冲突时用 `SAPIC_PORT=8080 docker compose up -d`。要用 PostgreSQL（多进程 / 多副本）或部署到
+端口冲突时用 `SAPIC_PORT=8080 docker compose up -d`。要用 PostgreSQL（多进程 / 多实例）或部署到
 Kubernetes，看[容器与编排](deploy.md)。
 
 ## 方式二：源码运行

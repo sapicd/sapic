@@ -406,6 +406,16 @@ a {
   color: var(--app-text-muted);
 }
 
+.load-more-sentinel {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  margin-top: 20px;
+  font-size: 13px;
+  color: var(--app-text-muted);
+}
+
 .card-header {
   display: flex;
   align-items: center;
@@ -1177,7 +1187,7 @@ a {
 /*: 瀑布流视图：CSS columns 让卡片按自然高度分列，顺序先竖后横。 */
 .image-grid.image-grid--masonry {
   display: block;
-  column-count: 4;
+  column-count: 3;
   column-gap: 18px;
 }
 
@@ -1186,9 +1196,18 @@ a {
   margin-bottom: 18px;
 }
 
+/*: 网格的 4:3 裁剪在瀑布流里关掉，图片按原始比例铺开才有长短错落。 */
+.image-grid.image-grid--masonry .image-card__media {
+  aspect-ratio: auto;
+}
+
+.image-grid.image-grid--masonry .image-card__media img {
+  height: auto;
+}
+
 @media (max-width: 1200px) {
   .image-grid.image-grid--masonry {
-    column-count: 3;
+    column-count: 2;
   }
 }
 

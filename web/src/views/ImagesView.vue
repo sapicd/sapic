@@ -1,5 +1,5 @@
 <script setup>
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 
 import { api, errorMessage } from '@/api/client'
@@ -27,6 +27,9 @@ const page = ref(1)
 const pageSize = ref(15)
 const total = ref(0)
 const loading = ref(false)
+const loadingMore = ref(false)
+const loadSentinel = ref(null)
+let observer = null
 
 //: 批量操作只针对当前已加载的图片，用 sha 数组保存选中项。
 const selected = ref([])
@@ -44,7 +47,14 @@ const importing = ref(false)
 const viewMode = ref(
   localStorage.getItem('images.viewMode') === 'masonry' ? 'masonry' : 'grid',
 )
-watch(viewMode, (value) => localStorage.setItem('images.viewMode', value))
+watch(viewMode, (value) => {
+  localStorage.setItem('images.viewMode', value)
+  observer?.disconnect()
+  observer = null
+  clearSelection()
+  page.value = 1
+  load(1)
+})
 
 const gridClass = computed(() =>
   viewMode.value === 'masonry'
@@ -69,6 +79,7 @@ const scopeAll = computed(
 const lastPage = computed(() =>
   Math.max(1, Math.ceil(total.value / (pageSize.value || 15))),
 )
+const hasMore = computed(() => items.value.length < total.value)
 
 //: 相册筛选走 URL（?album=ID），相册页跳过来时才能直接落到对应相册。
 function albumFromQuery() {
@@ -112,9 +123,10 @@ async function loadAlbums() {
 //: 请求序号：快速翻页或改每页数量时，后发的请求可能先回来，旧响应要丢弃。
 let requestSeq = 0
 
-async function load(target = page.value) {
+async function load(target = page.value, append = false) {
   const seq = ++requestSeq
-  loading.value = true
+  if (append) loadingMore.value = true
+  else loading.value = true
   try {
     const data = await api.get('/images', {
       query: {
@@ -127,20 +139,50 @@ async function load(target = page.value) {
       },
     })
     if (seq !== requestSeq) return
-    items.value = data?.items || []
+    const rows = data?.items || []
+    items.value = append ? items.value.concat(rows) : rows
     total.value = Number(data?.total || 0)
     page.value = Number(data?.page || target)
-    syncPageToUrl()
+    //: 瀑布流用滚动追加，页码不该出现在地址栏或搜索结果里。
+    if (viewMode.value === 'grid') syncPageToUrl()
+    nextTick(setupObserver)
   } catch (error) {
     if (seq !== requestSeq) return
     ElMessage.error(errorMessage(error, t('images.loadFailed')))
   } finally {
-    if (seq === requestSeq) loading.value = false
+    if (seq === requestSeq) {
+      loading.value = false
+      loadingMore.value = false
+    }
   }
+}
+
+//: 滚到底哨兵进入视口时追加下一页；请求序号避免与重拉互相覆盖。
+function loadMore() {
+  if (viewMode.value !== 'masonry' || loading.value || loadingMore.value) return
+  if (!hasMore.value) return
+  return load(page.value + 1, true)
+}
+
+function setupObserver() {
+  observer?.disconnect()
+  observer = null
+  if (viewMode.value !== 'masonry' || !loadSentinel.value || !hasMore.value) return
+  observer = new IntersectionObserver(
+    (entries) => {
+      if (entries[0]?.isIntersecting) loadMore()
+    },
+    { rootMargin: '300px' },
+  )
+  observer.observe(loadSentinel.value)
 }
 
 //: 重拉当前页；删空后自动退回上一页，避免停在空白页上。
 async function reload() {
+  if (viewMode.value === 'masonry') {
+    if (!items.value.length) await load(1)
+    return
+  }
   await load(page.value)
   if (!items.value.length && page.value > 1) await load(page.value - 1)
 }
@@ -200,6 +242,7 @@ function onKeydown(event) {
   //: 弹窗（移动/导入/确认框）打开时方向键归弹窗用。
   if (moveDialog.value || importDialog.value) return
   if (overlayVisible()) return
+  if (viewMode.value === 'masonry') return
   const target = page.value + (event.key === 'ArrowRight' ? 1 : -1)
   if (target < 1 || target > lastPage.value) return
   event.preventDefault()
@@ -410,7 +453,7 @@ function absolute(url) {
   return new URL(url, window.location.origin).toString()
 }
 
-//: 瀑布流下按图片自然宽高比撑占位，避免加载时卡片跳动；无宽高时退回 4:3。
+//: 瀑布流下按图片自然宽高比撑占位，避免加载时卡片跳动；无宽高时由图片自身撑开。
 function mediaStyle(item) {
   if (viewMode.value !== 'masonry') return {}
   const width = Number(item.width)
@@ -425,11 +468,12 @@ onMounted(async () => {
   const queryPage = pageFromQuery()
   if (queryPage) page.value = queryPage
   await loadAlbums()
-  await load(page.value)
+  await load(viewMode.value === 'masonry' ? 1 : page.value)
 })
 
 onBeforeUnmount(() => {
   window.removeEventListener('keydown', onKeydown)
+  observer?.disconnect()
 })
 </script>
 
@@ -518,7 +562,7 @@ onBeforeUnmount(() => {
         {{ t('images.selectedCount', { n: selected.length }) }}
       </span>
       <el-button size="small" text @click="selectAllLoaded">
-        {{ t('images.selectPage') }}
+        {{ t(viewMode === 'masonry' ? 'images.selectLoaded' : 'images.selectPage') }}
       </el-button>
       <el-button size="small" text :disabled="!selected.length" @click="clearSelection">
         {{ t('common.clear') }}
@@ -688,7 +732,16 @@ onBeforeUnmount(() => {
       </div>
     </div>
 
-    <div v-if="total" class="image-pager">
+    <div
+      v-if="viewMode === 'masonry' && items.length"
+      ref="loadSentinel"
+      class="load-more-sentinel"
+    >
+      <span v-if="loadingMore">{{ t('common.loading') }}</span>
+      <span v-else-if="!hasMore">{{ t('images.noMore') }}</span>
+    </div>
+
+    <div v-if="viewMode === 'grid' && total" class="image-pager">
       <el-pagination
         :current-page="page"
         :page-size="pageSize"

@@ -30,10 +30,10 @@ def review_image(image, config=None) -> dict:
 | `width` / `height` / `is_video` | 尺寸与是否视频（视频同样送审，由钩子自己决定跳过） |
 | `owner_id` / `album_id` / `created_at` | 归属与上传时间；匿名上传的 `owner_id` 为 `null` |
 | `src` | 站内路径 `/raw/<sha>` |
-| `url` | 绝对地址：优先 `sapic_external_base_url + /raw/<sha>`，否则用登记的外链或公开副本直链（保持旧钩子的兼容语义） |
-| `direct_url` | 公开副本或外链的直链；没有直链时为空字符串。多数内容安全 API 不跟随 `/raw` 的 302，新钩子应优先读它 |
+| `url` | 绝对地址：优先 `sapic_external_base_url + /raw/<sha>`，否则用登记的外链或公开对象直链（保持旧钩子的兼容语义） |
+| `direct_url` | 公开对象或外链的直链；没有直链时为空字符串。多数内容安全 API 不跟随 `/raw` 的 302，新钩子应优先读它 |
 | `raw_url` | `sapic_external_base_url + /raw/<sha>`；未配置对外基址时为空字符串 |
-| `thumb_url` | 公开副本直链 + 后端 `thumb_suffix`；没有缩略图能力时为空字符串。宽或高超过 4999px 时优先用它送审 |
+| `thumb_url` | 公开对象直链 + 后端 `thumb_suffix`；没有缩略图能力时为空字符串。宽或高超过 4999px 时优先用它送审 |
 
 `config` 是该钩子自己的配置（`hooks_config[<name>]`），字段由 `hook_manifest()` 的
 `config_schema` 声明，与其他钩子一致。
@@ -109,14 +109,14 @@ def review_image(image, config=None) -> dict:
 | 方法 | 路径 | 说明 |
 | --- | --- | --- |
 | GET | `/api/v2/review?state=block` | 队列列表，`state` = `block`（默认）/ `pass` / `pending` / `all`，支持 `page` / `page_size` |
-| POST | `/api/v2/review/<sha>` | `{"action": "approve", "note": "误判"}` 恢复公开；`{"action": "block"}` 维持拦截；`{"action": "purge"}` **物理删除**（副本与行一起消失，不可恢复） |
+| POST | `/api/v2/review/<sha>` | `{"action": "approve", "note": "误判"}` 恢复公开；`{"action": "block"}` 维持拦截；`{"action": "purge"}` **物理删除**（对象与行一起消失，不可恢复） |
 | POST | `/api/v2/review/batch` | `{"action": "approve\|block\|purge", "shas": ["..."]}` 批量处理，单次上限 100 张，按 sha 去重；返回 `{"action": ..., "affected": n}` |
 
 `purge` 与过期清理走同一条路径（`libs/images.purge_image`），sha 不会被复用。
 后台「审核队列」页（`/admin/review`）把这张队列可视化，支持逐张与批量放行/删除。
 
 站点设置 `review_auto_purge`（默认关）打开后，扫描判定为 `block` 的图片会**立即被 purge**
-（副本与行一起删除），不进队列等人复核。这是不可逆操作，误判无法放行挽回，只在能接受
+（对象与行一起删除），不进队列等人复核。这是不可逆操作，误判无法放行挽回，只在能接受
 直接删除的部署里开启；默认关闭时 `block` 只隐藏，由管理员在队列里看过再决定。
 
 ## 最小实现
@@ -146,7 +146,7 @@ def hook_manifest():
 def review_image(image, config=None):
     config = config or {}
     if not image.get("url"):
-        #: 没有对外地址时判不了，交给下一轮（核心已尝试外链与公开副本直链）。
+        #: 没有对外地址时判不了，交给下一轮（核心已尝试外链与公开对象直链）。
         return {"code": 1, "message": "image url is not configured"}
     if image.get("is_video"):
         return {"code": 0, "verdict": "pass"}

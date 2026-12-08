@@ -43,14 +43,14 @@ docker compose run --rm --entrypoint sh sapic -c \
 - **文件走存储驱动**：原文件重新写进当前主后端（默认 `up2local` 的 `STORAGE_DIR`），不是简单搬目录；
   文件已丢失的图片会登记为外链（`source_url` 指向 v1 的 `src`），不会被丢弃。
 - **v1 存在云存储（又拍云/七牛）时不会变成外链**：只要图片的 `src` 就在主后端的公开域名下，
-  脚本直接把 bucket 里已有的对象登记成 `ok` 副本（`images_adopted`），不下载、不重传，
-  删除时也会真正删掉对象；v1 的域名和现在配的不一样时，用 `--v1-src-prefix https://旧域名`
-  告诉脚本按哪个前缀还原对象路径。
+  脚本直接把 bucket 里已有的对象登记到 `images` 行上（`images_adopted`，`store_state=ok`），
+  不下载、不重传，删除时也会真正删掉对象；v1 的域名和现在配的不一样时，用
+  `--v1-src-prefix https://旧域名` 告诉脚本按哪个前缀还原对象路径。
 - **已经按旧版本迁过一遍、图片都成了外链**：不用清库重来——确认后端配好加速域名后，
-  带着 `--refresh-external` 再跑一次，会把 `source_url` 的外链行就地补成 `ok` 副本（`images_adopted`）。
+  带着 `--refresh-external` 再跑一次，会把 `source_url` 的外链行就地补成已认领对象（`images_adopted`）。
 - **大小 / 类型 / 尺寸不再未知**：v1 把上传时的存储返回存在 `senders` 里（字节数在 `file-size`，
   有些版本只记 HTTP 的 `content-length`；另有 `width`/`height`/`content-md5`），脚本据此填
-  `size`/`mime`/`width`/`height` 和副本 `etag`；早期跑出来 `0 B / 未知类型 / 未知` 的行，
+  `size`/`mime`/`width`/`height` 和 `etag`；早期跑出来 `0 B / 未知类型 / 未知` 的行，
   用 `--refresh-external` 重跑即可补齐（不需要重新上传）。
 - **可见性**：v1 没有可见性概念、图片都是免登录直链，所以迁移出的相册与图片默认 `public`；
   需要收紧用 `--visibility private`（会同时改相册与图片，老直链随即失效）。
