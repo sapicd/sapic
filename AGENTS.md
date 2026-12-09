@@ -609,7 +609,8 @@ __state__ = "enabled"       # enabled / disabled
 - 变量用 `let` / `const`，函数 camelCase，组件 PascalCase，模板用 `<script setup>`
 - 全屏背景 / 顶部导航 / 页脚统一由 `layout/AppLayout.vue` 提供（`App.vue` 用 `<slot>` 注入页面），
   站点信息（名称、背景图、注册与匿名上传开关）取 `GET /api/v2/site`（`stores/site.js`），
-  未配置背景时回落到 `web/public/background.jpg`；`logo.png` / `favicon.png` 沿用 V1 资源
+  背景图**没有内置默认值**（个人与站点都没配就不铺图，露出 `body` 底色 `#e3eaee`）；
+  `logo.png` / `favicon.png` 沿用 V1 资源
 - **前端不感知插件业务逻辑**：`HookSlot` 按插槽名拉节点树，`NodeRenderer` 递归分发词表，
   未知类型静默跳过（向后兼容）；`icon` 走 `builtin:` / `brand:` 名义映射，`href` 直接使用
   后端已替换好占位符的最终地址，按钮只调用节点自带且后端已校验的 `action`

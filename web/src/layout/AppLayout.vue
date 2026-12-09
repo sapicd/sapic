@@ -23,15 +23,19 @@ const announcementVisible = ref(true)
 
 let viewport = null
 
-const backgroundStyle = computed(() => {
+const backgroundImage = computed(() => {
   //: 个人背景优先于站点背景；透明度用 ?? 而非 ||，0 是合法的「完全透明」。
   const personal = mobile.value
     ? session.settings.bg_image_mobile || session.settings.bg_image
     : session.settings.bg_image
-  const url = personal || (mobile.value && site.backgroundMobile) || site.background
+  return personal || (mobile.value && site.backgroundMobile) || site.background || ''
+})
+
+const backgroundStyle = computed(() => {
   const opacity = session.settings.bg_opacity ?? site.backgroundOpacity
   return {
-    backgroundImage: `url("${url || '/background.jpg'}")`,
+    //: 没配背景（个人与站点都没有）就什么都不铺，页面用 body 的底色。
+    backgroundImage: backgroundImage.value ? `url("${backgroundImage.value}")` : 'none',
     '--app-overlay': String(opacity),
   }
 })
@@ -99,7 +103,7 @@ async function onCommand(command) {
 
 <template>
   <div class="app">
-    <div class="app-bg" :style="backgroundStyle"></div>
+    <div class="app-bg" :class="{ 'app-bg--plain': !backgroundImage }" :style="backgroundStyle"></div>
 
     <header class="app-header" :class="{ 'is-stuck': stuck }">
       <div class="app-header__inner">

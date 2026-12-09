@@ -103,7 +103,7 @@ a {
   flex-direction: column;
 }
 
-/* 全屏站点背景：未配置时用内置背景图，叠渐变遮罩保证文字可读 */
+/* 全屏站点背景：只在配置了背景图时铺；叠渐变遮罩保证文字可读 */
 .app-bg {
   position: fixed;
   inset: 0;
@@ -123,6 +123,11 @@ a {
     rgba(255, 255, 255, var(--app-overlay, 0.6)),
     rgba(255, 255, 255, calc(var(--app-overlay, 0.6) * 0.5))
   );
+}
+
+/*: 没有背景图时不需要可读性遮罩，直接露出 body 的底色。 */
+.app-bg--plain::after {
+  background: none;
 }
 
 /* 透明导航：背景图直接铺满导航区，滚动后才补一层玻璃底 */

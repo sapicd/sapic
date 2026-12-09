@@ -40,7 +40,7 @@ yarn preview  # 预览构建产物
 | `src/components/AvatarCropper.vue` | 头像裁剪 |
 | `src/views/` | 页面组件，与下表的页面一一对应 |
 | `src/utils/format.js` | 时间（后端是 10 位秒级时间戳）、体积等展示格式化 |
-| `public/` | 静态资源：`logo.png` / `favicon.png` / 默认背景 `background.jpg` |
+| `public/` | 静态资源：`logo.png` / `favicon.png`（背景图没有内置默认值，未配置时不铺图） |
 
 ## 页面
 

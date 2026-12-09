@@ -790,7 +790,7 @@ export default {
     backgroundMobile: 'Mobile background',
     backgroundMobilePlaceholder: 'Leave empty to reuse the background image',
     backgroundOpacity: 'Background overlay',
-    backgroundPlaceholder: 'Leave empty to use the built-in background',
+    backgroundPlaceholder: 'Leave empty to show no background image',
     expireDefault: 'Default expiry',
     expireDefaultUnit: 'days, 0 keeps images forever',
     expireMax: 'Expiry cap',

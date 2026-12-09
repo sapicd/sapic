@@ -42,7 +42,7 @@ domain, set `VITE_API_BASE` to the API prefix (default `/api/v2`).
 | `src/components/AvatarCropper.vue` | Avatar cropping |
 | `src/views/` | Page components, one per route in the table below |
 | `src/utils/format.js` | Display helpers: time (backend timestamps are 10-digit seconds), sizes |
-| `public/` | Static assets: `logo.png` / `favicon.png` / default background `background.jpg` |
+| `public/` | Static assets: `logo.png` / `favicon.png` (there is no built-in default background; none is shown until one is configured) |
 
 ## Pages
 

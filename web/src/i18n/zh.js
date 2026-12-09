@@ -773,7 +773,7 @@ export default {
     backgroundMobile: '移动端背景',
     backgroundMobilePlaceholder: '留空复用背景图',
     backgroundOpacity: '背景遮罩',
-    backgroundPlaceholder: '留空使用内置背景',
+    backgroundPlaceholder: '留空则不铺背景图',
     expireDefault: '默认有效期',
     expireDefaultUnit: '天，0 表示永久保留',
     expireMax: '有效期上限',
