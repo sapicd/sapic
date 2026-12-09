@@ -25,6 +25,8 @@ import {
   User,
   UserFilled,
   VideoCamera,
+  VideoPause,
+  VideoPlay,
   View,
 } from '@element-plus/icons-vue'
 import { createPinia } from 'pinia'
@@ -62,6 +64,8 @@ const GLOBAL_ICONS = [
   UploadFilled,
   User,
   UserFilled,
+  VideoPause,
+  VideoPlay,
   View,
 ]
 

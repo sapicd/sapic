@@ -49,6 +49,26 @@ const fullscreen = ref(false)
 const viewerOpen = ref(false)
 const viewerIndex = ref(0)
 
+//: 窄屏分页器要换一套排布：总数、每页条数与跳页全部收起，页码也少给几个，
+//: 否则整条分页器会比视口还宽，把页面撑出横向滚动。
+const narrowQuery = window.matchMedia('(max-width: 768px)')
+const narrowScreen = ref(narrowQuery.matches)
+
+function syncNarrowScreen(event) {
+  narrowScreen.value = event.matches
+}
+
+//: 幻灯片：预览器自己不会自动翻页，用定时器调它暴露的 setActiveItem 往下走。
+const SLIDESHOW_INTERVALS = [3, 5, 10]
+const viewerRef = ref(null)
+const slideshow = ref(false)
+const slideshowInterval = ref(
+  SLIDESHOW_INTERVALS.includes(Number(localStorage.getItem('images.slideshowInterval')))
+    ? Number(localStorage.getItem('images.slideshowInterval'))
+    : 5,
+)
+let slideshowTimer = null
+
 //: 图片列表视图模式：grid 五列网格 / masonry 瀑布流，偏好记在本地。
 const viewMode = ref(
   localStorage.getItem('images.viewMode') === 'masonry' ? 'masonry' : 'grid',
@@ -90,6 +110,8 @@ const hasMore = computed(() => items.value.length < total.value)
 //: 大图浏览只收图片：视频没有可缩放的预览，点击仍走详情页。
 const viewerImages = computed(() => items.value.filter((item) => !item.is_video))
 const viewerList = computed(() => viewerImages.value.map((item) => absolute(item.src)))
+//: 只有一张图时没有下一张可翻，幻灯片控制条也不出现。
+const canSlideshow = computed(() => viewerList.value.length > 1)
 
 //: 相册筛选走 URL（?album=ID），相册页跳过来时才能直接落到对应相册。
 function albumFromQuery() {
@@ -343,6 +365,50 @@ function openViewer(item) {
   viewerOpen.value = true
 }
 
+//: 手动翻页后同步序号，定时器才知道下一张是谁。
+function onViewerSwitch(index) {
+  viewerIndex.value = index
+}
+
+function clearSlideshowTimer() {
+  if (slideshowTimer) {
+    clearInterval(slideshowTimer)
+    slideshowTimer = null
+  }
+}
+
+//: 暂停、改间隔、重新播放都重启同一个定时器，避免叠出多条。
+function armSlideshowTimer() {
+  clearSlideshowTimer()
+  if (!slideshow.value) return
+  slideshowTimer = setInterval(() => {
+    if (viewerList.value.length < 2) return
+    //: setActiveItem 内部取模，最后一张之后自动回到第一张。
+    viewerRef.value?.setActiveItem(viewerIndex.value + 1)
+  }, slideshowInterval.value * 1000)
+}
+
+function toggleSlideshow() {
+  slideshow.value = !slideshow.value
+  armSlideshowTimer()
+}
+
+//: 间隔偏好记在本地，下次打开沿用。
+function setSlideshowInterval(value) {
+  slideshowInterval.value = Number(value)
+  localStorage.setItem('images.slideshowInterval', String(slideshowInterval.value))
+  armSlideshowTimer()
+}
+
+function stopSlideshow() {
+  slideshow.value = false
+  clearSlideshowTimer()
+}
+
+watch(viewerOpen, (open) => {
+  if (!open) stopSlideshow()
+})
+
 //: 全屏元素：旧 Safari 只认 webkit 前缀的那一套，标准 API 取不到时回落。
 function fullscreenElement() {
   return document.fullscreenElement || document.webkitFullscreenElement || null
@@ -521,6 +587,9 @@ onMounted(async () => {
   //: 两套事件都监听：旧 Safari 只发 webkitfullscreenchange。
   document.addEventListener('fullscreenchange', onFullscreenChange)
   document.addEventListener('webkitfullscreenchange', onFullscreenChange)
+  //: 旧 Safari 的 MediaQueryList 只有 addListener。
+  if (narrowQuery.addEventListener) narrowQuery.addEventListener('change', syncNarrowScreen)
+  else narrowQuery.addListener(syncNarrowScreen)
   albumId.value = albumFromQuery()
   const queryPage = pageFromQuery()
   if (queryPage) page.value = queryPage
@@ -532,21 +601,27 @@ onBeforeUnmount(() => {
   window.removeEventListener('keydown', onKeydown)
   document.removeEventListener('fullscreenchange', onFullscreenChange)
   document.removeEventListener('webkitfullscreenchange', onFullscreenChange)
+  if (narrowQuery.removeEventListener) narrowQuery.removeEventListener('change', syncNarrowScreen)
+  else narrowQuery.removeListener(syncNarrowScreen)
   observer?.disconnect()
+  clearSlideshowTimer()
 })
 </script>
 
 <template>
   <div class="page">
     <div class="toolbar toolbar--filters">
-      <el-button type="primary" @click="router.push({ name: 'upload' })">
-        <el-icon><UploadFilled /></el-icon>
-        <span>{{ t('common.upload') }}</span>
-      </el-button>
-      <el-button v-if="session.authenticated" @click="openImport">
-        <el-icon><Link /></el-icon>
-        <span>{{ t('images.import') }}</span>
-      </el-button>
+      <!--: 上传与导入合成一个按钮组，少占一个间距。 -->
+      <el-button-group class="toolbar__group">
+        <el-button type="primary" @click="router.push({ name: 'upload' })">
+          <el-icon><UploadFilled /></el-icon>
+          <span>{{ t('common.upload') }}</span>
+        </el-button>
+        <el-button v-if="session.authenticated" @click="openImport">
+          <el-icon><Link /></el-icon>
+          <span>{{ t('images.import') }}</span>
+        </el-button>
+      </el-button-group>
       <el-button v-if="session.authenticated && !batchMode" @click="enterBatch">
         {{ t('images.batch') }}
       </el-button>
@@ -606,21 +681,24 @@ onBeforeUnmount(() => {
       >
         {{ scopeAll ? t('images.showMine') : t('images.showAll') }}
       </el-button>
-      <el-radio-group v-model="viewMode" size="small" class="toolbar__view">
-        <el-radio-button value="grid" :title="t('images.viewGrid')">
-          <el-icon><Grid /></el-icon>
-        </el-radio-button>
-        <el-radio-button value="masonry" :title="t('images.viewMasonry')">
-          <el-icon><Menu /></el-icon>
-        </el-radio-button>
-      </el-radio-group>
-      <el-button
-        v-if="viewMode === 'masonry' && items.length"
-        :title="t('images.fullscreen')"
-        @click="toggleFullscreen"
-      >
-        <el-icon><FullScreen /></el-icon>
-      </el-button>
+      <!--: 视图切换与全屏是一组搭配，固定贴在一起靠右。 -->
+      <div class="toolbar__views">
+        <el-radio-group v-model="viewMode" size="small">
+          <el-radio-button value="grid" :title="t('images.viewGrid')">
+            <el-icon><Grid /></el-icon>
+          </el-radio-button>
+          <el-radio-button value="masonry" :title="t('images.viewMasonry')">
+            <el-icon><Menu /></el-icon>
+          </el-radio-button>
+        </el-radio-group>
+        <el-button
+          v-if="viewMode === 'masonry' && items.length"
+          :title="t('images.fullscreen')"
+          @click="toggleFullscreen"
+        >
+          <el-icon><FullScreen /></el-icon>
+        </el-button>
+      </div>
     </div>
 
     <div v-if="batchMode" class="bulk-bar">
@@ -765,7 +843,8 @@ onBeforeUnmount(() => {
               decoding="async"
             />
             <span v-if="item.is_video" class="image-card__play" aria-hidden="true" />
-            <div v-if="!batchMode" class="image-card__overlay" @click.stop>
+            <!--: 瀑布流纯展示，不挂悬停操作按钮；点图片直接开大图。 -->
+            <div v-if="!batchMode && viewMode === 'grid'" class="image-card__overlay" @click.stop>
               <el-button circle :title="t('common.copyLink')" @click="copy(absolute(item.src))">
                 <el-icon><CopyDocument /></el-icon>
               </el-button>
@@ -832,11 +911,37 @@ onBeforeUnmount(() => {
       <!--: 预览层留在图片墙里，页面全屏时大图才不会被 fullscreen 元素挡在外面。 -->
       <el-image-viewer
         v-if="viewerOpen"
+        ref="viewerRef"
         :url-list="viewerList"
         :initial-index="viewerIndex"
         hide-on-click-modal
+        @switch="onViewerSwitch"
         @close="viewerOpen = false"
       />
+
+      <!--: 幻灯片控制条：播放/暂停 + 间隔，间隔偏好记在本地。 -->
+      <div v-if="viewerOpen && canSlideshow" class="slideshow-bar" @click.stop>
+        <el-button
+          class="slideshow-bar__toggle"
+          circle
+          :title="t(slideshow ? 'images.slideshowPause' : 'images.slideshowPlay')"
+          @click="toggleSlideshow"
+        >
+          <el-icon>
+            <VideoPause v-if="slideshow" />
+            <VideoPlay v-else />
+          </el-icon>
+        </el-button>
+        <el-radio-group
+          :model-value="slideshowInterval"
+          size="small"
+          @update:model-value="setSlideshowInterval"
+        >
+          <el-radio-button v-for="value in SLIDESHOW_INTERVALS" :key="value" :value="value">
+            {{ t('images.slideshowSeconds', { n: value }) }}
+          </el-radio-button>
+        </el-radio-group>
+      </div>
     </div>
 
     <div v-if="viewMode === 'grid' && total" class="image-pager">
@@ -844,8 +949,12 @@ onBeforeUnmount(() => {
         :current-page="page"
         :page-size="pageSize"
         :page-sizes="PAGE_SIZE_OPTIONS"
+        :small="narrowScreen"
+        :pager-count="narrowScreen ? 5 : 7"
         :total="total"
-        layout="total, sizes, prev, pager, next, jumper"
+        :layout="
+          narrowScreen ? 'prev, pager, next' : 'total, sizes, prev, pager, next, jumper'
+        "
         background
         @current-change="changePage"
         @size-change="changeSize"

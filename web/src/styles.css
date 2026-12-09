@@ -363,22 +363,48 @@ a {
   flex-wrap: wrap;
 }
 
-/*: 搜索框收窄一点，给右侧的视图切换与全屏按钮留出同一行的空间。 */
+/*: 搜索框收窄一点，给右侧的视图切换与全屏按钮留出同一行的空间；
+   但要放得下「搜索文件名或标题」整句占位符，再窄会截字。 */
 .toolbar__search {
-  width: 170px;
+  width: 180px;
 }
 
 .toolbar__search--narrow {
-  width: 160px;
+  width: 128px;
 }
 
 .toolbar__search--album {
-  width: 150px;
+  width: 136px;
 }
 
-/*: 图片页的筛选行：标题与按钮同一行，「上传」靠右。 */
+/*: 图片页的筛选行：控件多，间距与按钮内边距都收紧，尽量排成一行。 */
 .toolbar--filters {
   margin-bottom: 16px;
+  gap: 8px;
+}
+
+.toolbar--filters .el-button {
+  padding-left: 10px;
+  padding-right: 10px;
+}
+
+/*: 上传与导入合成按钮组后，组内不再多出一个间距。 */
+.toolbar__group .el-button + .el-button {
+  margin-left: 0;
+}
+
+/*: 视图切换与全屏按钮是一组搭配：贴在一起并靠右对齐，换行时也整组移动。 */
+.toolbar__views {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: auto;
+}
+
+/*: 全屏按钮只有图标，收成正方形，不与文字按钮一样宽。 */
+.toolbar__views .el-button {
+  width: 32px;
+  padding: 0;
 }
 
 .load-more {
@@ -402,9 +428,23 @@ a {
   margin-top: 24px;
 }
 
+/*: 分页器自己不换行，窄屏下靠放宽布局也未必够，兜底允许换行，别把页面撑出视口。 */
+.image-pager .el-pagination {
+  flex-wrap: wrap;
+  justify-content: center;
+  white-space: normal;
+}
+
 .image-pager__hint {
   font-size: 13px;
   color: var(--app-text-muted);
+}
+
+/*: 窄屏用不上方向键提示，留着只会把分页器挤成两行。 */
+@media (max-width: 768px) {
+  .image-pager__hint {
+    display: none;
+  }
 }
 
 .load-more-sentinel {
@@ -1224,6 +1264,8 @@ a {
 .image-grid.image-grid--masonry .image-card__media {
   aspect-ratio: auto;
   background: transparent;
+  /*: 瀑布流点图是原地开大图，这里才用放大镜光标。 */
+  cursor: zoom-in;
 }
 
 .image-grid.image-grid--masonry .image-card__media img {
@@ -1315,6 +1357,32 @@ a {
   transform: translateY(-1px);
 }
 
+/*: 幻灯片控制条：大图预览的遮罩之上，靠左上角摆放。
+    预览器自己的缩放/旋转按钮固定在底部居中、进度在底部偏上，右上是关闭按钮，
+    只有左上角是空的，控制条放这里不会盖住任何自带控件。
+    预览器的 z-index 由 Element Plus 的全局计数器给出（2000 起递增），
+    这里取一个明显更大的值，保证控制条始终浮在预览之上。 */
+.slideshow-bar {
+  position: fixed;
+  top: 32px;
+  left: 32px;
+  z-index: 9999;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 5px 8px 5px 5px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.94);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+}
+
+.slideshow-bar__toggle {
+  margin: 0;
+  border: none;
+  background: transparent;
+  color: #1b2430;
+}
+
 .image-card {
   position: relative;
   overflow: hidden;
@@ -1375,7 +1443,8 @@ a {
   aspect-ratio: 4 / 3;
   background: rgba(16, 24, 40, 0.05);
   overflow: hidden;
-  cursor: zoom-in;
+  /*: 网格里点图进详情页，不是原地放大，所以不用放大镜光标。 */
+  cursor: pointer;
 }
 
 .image-card__media img,
