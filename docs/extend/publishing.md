@@ -126,6 +126,7 @@ GET  /api/v2/hooks/config              # config fields and stored values
 | `warnings` 提示缺函数 | 声明了 `upload` 却缺 `upimg_save`，或 `auth` 缺两个契约函数 |
 | 后端列表里没有它 | 钩子未启用，或缺 `upimg_save`；启用后需要一次 `GET /backends` 触发 `sync_backends` |
 | 选「私有」保存报 400 | 驱动没实现 `upimg_url`（`driver cannot read private objects`），先补读契约或改用公开直链 |
+| 选「公开」保存报 400，后台公开项是灰的 | 驱动声明了 `__visibility__ = "private"`（`driver does not support public access`）。只有协议端点、给不出直链的存储本来就该只做私有；确实有直链就去掉这条声明 |
 | 登录页没有按钮 | Provider 的 `slot_login_after_form` 在配置不全时返回空，填完 client_id 再看 |
 
 日志用 `logging.getLogger(__name__)`，不要 `print()`；钩子抛异常不会拖垮整个请求，

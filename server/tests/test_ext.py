@@ -1,6 +1,8 @@
 # -*- coding: utf-8 -*-
 """Extension point contracts: provider, storage driver and identity payloads."""
 
+from types import SimpleNamespace
+
 import pytest
 
 from sapic.libs import ext
@@ -53,6 +55,40 @@ def hook_manifest():
     return {"title": "Plain", "slots": [{"name": "nav"}]}
 '''
 
+PRIVATE_ONLY_DRIVER = '''
+__version__ = "1.0.0"
+__author__ = "tester"
+__catalog__ = "upload"
+__visibility__ = "private"
+
+
+def upimg_save(**kwargs):
+    return {"code": 0}
+
+
+def upimg_delete(**kwargs):
+    return {"code": 0}
+
+
+def upimg_url(**kwargs):
+    return {"code": 0, "url": "https://dav.internal/a.png"}
+'''
+
+PRIVATE_WITHOUT_READ = '''
+__version__ = "1.0.0"
+__author__ = "tester"
+__catalog__ = "upload"
+__visibility__ = "private"
+
+
+def upimg_save(**kwargs):
+    return {"code": 0}
+
+
+def upimg_delete(**kwargs):
+    return {"code": 0}
+'''
+
 
 def load(tmp_path, name, source):
     (tmp_path / ("%s.py" % name)).write_text(source, encoding="utf-8")
@@ -98,6 +134,67 @@ def test_plain_hook_has_no_extension_contract(tmp_path):
     assert ext.is_driver(module) is False
     assert ext.is_processor(module) is False
     assert ext.warnings_of(module) == []
+
+
+# -- declared visibility -----------------------------------------------
+def test_visibility_modes_default_to_what_the_driver_can_serve(tmp_path):
+    manager = load(tmp_path, "driver", DRIVER_WITHOUT_DELETE)
+    module = manager.get("driver").module
+
+    #: 没声明 __visibility__：两种都允许。但这个驱动没有 upimg_url，
+    #: 私有后端存进去就再也读不出来，所以私有在这里被剔除。
+    assert ext.declared_visibility(module) == ()
+    assert ext.visibility_modes(module) == ("public",)
+    assert ext.supports_public_read(module) is True
+    assert ext.supports_private_read(module) is False
+
+
+def test_declared_visibility_is_normalised():
+    assert ext.declared_visibility(SimpleNamespace()) == ()
+    assert ext.declared_visibility(
+        SimpleNamespace(__visibility__=" Private,public ")
+    ) == ("private", "public")
+    assert ext.declared_visibility(
+        SimpleNamespace(__visibility__=("PUBLIC", "private", "public"))
+    ) == ("public", "private")
+
+
+def test_private_only_driver_stops_offering_public(tmp_path):
+    manager = load(tmp_path, "dav", PRIVATE_ONLY_DRIVER)
+    module = manager.get("dav").module
+
+    assert ext.visibility_modes(module) == ("private",)
+    assert ext.supports_public_read(module) is False
+    assert ext.supports_private_read(module) is True
+    #: 声明完整、函数齐全，没有契约告警。
+    assert ext.warnings_of(module) == []
+
+
+def test_private_declaration_without_upimg_url_is_warned(tmp_path):
+    manager = load(tmp_path, "half", PRIVATE_WITHOUT_READ)
+    module = manager.get("half").module
+
+    #: 声明与能力不符时以能力为准：私有被剔除，只剩 public，并给出告警。
+    assert ext.visibility_modes(module) == ("public",)
+    assert (
+        "storage driver declares private visibility but is missing upimg_url"
+        in ext.warnings_of(module)
+    )
+
+
+def test_unknown_visibility_declaration_is_warned(tmp_path):
+    source = PRIVATE_ONLY_DRIVER.replace(
+        '__visibility__ = "private"', '__visibility__ = "intranet"'
+    )
+    manager = load(tmp_path, "typo", source)
+    module = manager.get("typo").module
+
+    #: 写错时不猜：按默认两种处理，但把问题写进 warnings。
+    assert ext.visibility_modes(module) == ("public", "private")
+    assert (
+        "storage driver declares an unknown visibility: intranet"
+        in ext.warnings_of(module)
+    )
 
 
 def test_manifest_carries_kind_and_warnings(tmp_path):

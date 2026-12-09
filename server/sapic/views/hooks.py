@@ -410,6 +410,47 @@ def get_slot(slot):
     )
 
 
+def _multipart_payload() -> dict:
+    """Action body submitted as ``multipart/form-data`` by ``file`` nodes.
+
+    ``values`` / ``row`` stay JSON-encoded form fields, and every picked file is
+    sent under ``files.<key>`` (repeated for multi-select, so a folder upload
+    arrives as one list). ``context`` is deliberately ignored: it is always
+    rebuilt server-side from the hook config and the request.
+    """
+    payload: dict = {}
+
+    raw_values = request.form.get("values")
+    if raw_values:
+        try:
+            values = json.loads(raw_values)
+        except (ValueError, TypeError):
+            values = None
+        if isinstance(values, dict):
+            payload["values"] = values
+
+    raw_row = request.form.get("row")
+    if raw_row:
+        try:
+            row = json.loads(raw_row)
+        except (ValueError, TypeError):
+            row = None
+        if row is not None:
+            payload["row"] = row
+
+    files: dict[str, list] = {}
+    for field, storage in request.files.items(multi=True):
+        if not field.startswith("files."):
+            continue
+        key = field[len("files."):]
+        if not key:
+            continue
+        files.setdefault(key, []).append(storage)
+    if files:
+        payload["files"] = files
+    return payload
+
+
 @bp.post("/hooks/<name>/actions/<action>")
 @login_required
 def run_action(name, action):
@@ -426,7 +467,11 @@ def run_action(name, action):
     #: 第三方钩子漏写 scope 时不会意外暴露给所有人。
     if meta.get("scope") != "user" and not _is_admin():
         abort(403)
-    payload = request.get_json(silent=True) or {}
+    #: ``file`` 节点的动作走 multipart（字节放在 ``files.<key>``），其余仍是 JSON。
+    if request.mimetype == "multipart/form-data":
+        payload = _multipart_payload()
+    else:
+        payload = request.get_json(silent=True) or {}
     result = manager.action(name, action, payload=payload, context=None)
     if result is None:
         abort(404)

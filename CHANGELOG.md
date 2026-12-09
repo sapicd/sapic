@@ -1,5 +1,20 @@
 # 变更记录
 
+## 未发布
+
+### 新增
+
+**存储后端**
+
+- 存储驱动可声明 `__visibility__` 限制后端可选的「访问方式」：取 `"private"`、`"public,private"`
+  或序列；不声明等于两种都允许。声明里没有 `public` 时，后台「访问方式」的公开项置灰，
+  `POST/PATCH /api/v2/backends` 传 `public` 直接 400（`driver does not support public access`），
+  `sync_backends()` 与省略 `visibility` 建行时按声明的第一种起步。`GET /api/v2/backends` 的
+  驱动条目新增 `public_readable`，后端条目同样返回它。
+- 用途：只有协议端点、拿不到直链的存储（如 WebDAV）应声明 `"private"`，否则 `public` 行只会
+  存下一条用不了的地址。声明了 `private` 却没实现 `upimg_url` 时私有按不可用处理，并在钩子清单
+  `warnings` 里提示；写错的值同样进 `warnings`。见 `docs/extend/storage.md` 的「驱动声明访问方式」。
+
 ## 2.0.0 — 2026-12-08
 
 v2 首个正式版本，相对 v1 是一次重写：后端改为 API-only 的 Flask 应用（`server/`，Peewee + 关系库），

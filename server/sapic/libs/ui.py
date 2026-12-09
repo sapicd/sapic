@@ -84,7 +84,8 @@ _TYPE_KEYS = {
     "text": {"type", "text", "text_key", "muted", "when", "icon"},
     "alert": {"type", "level", "text", "text_key", "title", "title_key", "when"},
     "badge": {"type", "level", "text", "text_key", "when"},
-    "image": {"type", "src", "alt", "fit", "width", "height", "when"},
+    "image": {"type", "src", "alt", "fit", "width", "height", "preview", "href",
+              "when"},
     "code": {"type", "text", "text_key", "when"},
     "divider": {"type", "label", "label_key", "when"},
     # input
@@ -105,10 +106,19 @@ _TYPE_KEYS = {
                "options", "source", "when"},
     "radio": {"type", "key", "label", "label_key", "default", "required", "disabled",
               "options", "when"},
+    #: 文件选择：动作改为 multipart 提交，字节不会进入 values。
+    "file": {"type", "key", "label", "label_key", "required", "multiple", "directory",
+             "accept", "max_files", "max_bytes", "help", "help_key", "disabled",
+             "placeholder", "placeholder_key", "when"},
+    #: 贴边悬浮块：收起时是一行竖排文字，hover/聚焦再展开 ``children``
+    #: （位置由前端固定，钩子只描述内容，不参与排版）。
+    "dock": {"type", "text", "text_key", "icon", "children", "when"},
     # interactive
     "button": {"type", "text", "text_key", "action", "with_form", "confirm", "refresh",
                "icon", "variant", "size", "disabled", "disabled_reason", "when"},
-    "link": {"type", "text", "text_key", "href", "target", "icon", "when"},
+    #: ``preview_src``：文案本身当触发点，点击在宿主光箱里看原图（不跳转、不铺图）。
+    "link": {"type", "text", "text_key", "href", "target", "preview_src", "icon",
+             "when"},
     "dropdown": {"type", "text", "text_key", "icon", "children", "when"},
     "dropdown_item": {"type", "text", "text_key", "action", "with_form", "confirm",
                       "danger", "disabled", "when"},
@@ -116,6 +126,7 @@ _TYPE_KEYS = {
 
 _CONTAINER_TYPES = {
     "fieldset", "group", "row", "col", "tabs", "collapse", "list", "dropdown",
+    "dock",
 }
 _LEVELS = {"info", "notice", "success", "warn", "error"}
 _VARIANTS = {"default", "primary", "success", "warn", "danger"}
@@ -126,12 +137,17 @@ _PLACEHOLDER = re.compile(r"\{(\w+)\}")
 _STRING_KEYS = {
     "text", "label", "legend", "status", "title", "description", "help",
     "placeholder", "alt", "fit", "width", "height", "active_text",
-    "inactive_text", "empty", "disabled_reason", "prefix", "suffix",
+    "inactive_text", "empty", "disabled_reason", "prefix", "suffix", "accept",
+    "preview_src",
 }
-_NUM_KEYS = {"maxlength", "min", "max", "step", "rows", "gap", "span"}
+_NUM_KEYS = {"maxlength", "min", "max", "step", "rows", "gap", "span",
+             "max_files", "max_bytes"}
+#: ``target`` 不在其中：它取 ``blank``/``self`` 两个字符串，按布尔清洗会把
+#: ``blank`` 变成 ``True``，前端再拿不到 ``_blank``（见 link 分支）。
 _BOOL_KEYS = {
     "required", "readonly", "disabled", "multiple", "mono", "confirm",
-    "with_form", "refresh", "danger", "muted", "target",
+    "with_form", "refresh", "danger", "muted", "directory",
+    "preview",
 }
 
 
@@ -362,13 +378,31 @@ def clean_node(node, actions=None, values=None, context=None, depth=0):
     if "row_actions" in node and "row_actions" in allowed:
         out["row_actions"] = _clean_row_actions(node["row_actions"], actions)
 
+    if ntype == "image":
+        #: ``src`` 与 ``href`` 同一套校验（站内路径或 http(s)、展开 context
+        #: 占位符、拒绝 ``//host`` 与伪协议）；没有可用地址的图片节点没有意义。
+        src = _clean_href(node.get("src"), context)
+        if src is None:
+            return None
+        out["src"] = src
+        #: 图片可点外跳（悬浮面板里的赞助图）；不给 ``href`` 就只是展示。
+        href = _clean_href(node.get("href"), context)
+        if href is not None:
+            out["href"] = href
+
     if ntype == "link":
         href = _clean_href(node.get("href"), context)
-        if href is None:
+        #: 点击看大图的文案可以没有 href：图片地址同样按链接规则校验，
+        #: 两个地址都不可用时这个节点什么也做不了，直接丢掉。
+        preview_src = _clean_href(node.get("preview_src"), context)
+        if href is None and preview_src is None:
             return None
-        out["href"] = href
-        if out.get("target") not in ("blank", "self"):
-            out["target"] = "self"
+        if href is not None:
+            out["href"] = href
+        if preview_src is not None:
+            out["preview_src"] = preview_src
+        out["target"] = node.get("target") if node.get("target") in (
+            "blank", "self") else "self"
 
     if ntype == "button":
         action = node.get("action")

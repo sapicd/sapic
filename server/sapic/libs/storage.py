@@ -98,7 +98,33 @@ def private_readable(hook_name: str) -> bool:
     if hook_name == LOCAL_DRIVER:
         return True
     hook = get_hook_manager().get(hook_name)
-    return bool(hook is not None and ext.supports_private_read(hook.module))
+    return bool(
+        hook is not None
+        and ext.VISIBILITY_PRIVATE in ext.visibility_modes(hook.module)
+    )
+
+
+def public_readable(hook_name: str) -> bool:
+    """Whether a backend of ``hook_name`` may publish a direct link.
+
+    Drivers with nothing but their own protocol endpoint (WebDAV, an intranet
+    server) declare ``__visibility__ = "private"``: every read goes through
+    ``/raw``, so a ``public`` row would only store an unusable URL.
+    """
+    hook = get_hook_manager().get(hook_name)
+    return bool(
+        hook is not None
+        and ext.VISIBILITY_PUBLIC in ext.visibility_modes(hook.module)
+    )
+
+
+def default_visibility(hook_name: str) -> str:
+    """Access mode a new backend row starts with (the first one the driver serves)."""
+    hook = get_hook_manager().get(hook_name)
+    if hook is None:
+        return VISIBILITY_PUBLIC
+    modes = ext.visibility_modes(hook.module)
+    return modes[0] if modes else VISIBILITY_PUBLIC
 
 
 def clean_visibility(value) -> str:
@@ -111,12 +137,19 @@ def clean_visibility(value) -> str:
     return text
 
 
-def _assert_private_readable(hook_name: str, visibility: str) -> None:
-    """Refuse ``private`` for drivers that cannot sign a read request."""
-    if visibility == VISIBILITY_PRIVATE and not private_readable(hook_name):
+def _assert_visibility(hook_name: str, visibility: str) -> None:
+    """Refuse an access mode the driver declared it cannot serve."""
+    if visibility == VISIBILITY_PRIVATE:
+        if not private_readable(hook_name):
+            raise ApiError(
+                "driver cannot read private objects: missing %s"
+                % ext.DRIVER_READ_FUNC,
+                ErrorCode.PARAM_ERROR,
+            )
+        return
+    if not public_readable(hook_name):
         raise ApiError(
-            "driver cannot read private objects: missing %s"
-            % ext.DRIVER_READ_FUNC,
+            "driver does not support public access: it has no direct link",
             ErrorCode.PARAM_ERROR,
         )
 
@@ -305,7 +338,7 @@ def sync_backends() -> list[str]:
                 hook_name=name,
                 config=defaults,
                 scope=SCOPE_SYSTEM,
-                visibility=VISIBILITY_PUBLIC,
+                visibility=default_visibility(name),
                 priority=priority,
                 enabled=True,
             )
@@ -396,6 +429,7 @@ def backend_payload(row: StorageBackend, default_id: int | None = None) -> dict:
         "config": dict(row.config or {}),
         "visibility": row.visibility or VISIBILITY_PUBLIC,
         "private_readable": private_readable(row.hook_name),
+        "public_readable": public_readable(row.hook_name),
         "images": _image_count(row),
         #: 该后端是否是「兜底上传存储」，前端据此高亮。
         "default": row.id == default_id,
@@ -491,12 +525,18 @@ def create_backend(
     config=None,
     priority: int | None = None,
     enabled: bool = True,
-    visibility: str = VISIBILITY_PUBLIC,
+    visibility: str | None = None,
 ) -> StorageBackend:
-    """Add one configured instance of a storage driver."""
+    """Add one configured instance of a storage driver.
+
+    ``visibility=None`` means "whatever the driver serves by default": drivers
+    that can only be read through sapic start out ``private``.
+    """
     manifest = _upload_manifest((hook_name or "").strip())
+    if not str(visibility or "").strip():
+        visibility = default_visibility(manifest["name"])
     visibility = clean_visibility(visibility)
-    _assert_private_readable(manifest["name"], visibility)
+    _assert_visibility(manifest["name"], visibility)
     cleaned = clean_backend_config(manifest, config)
     merged = _hook_defaults(manifest)
     merged.update(cleaned)
@@ -553,7 +593,7 @@ def update_backend(
         fields.append(StorageBackend.enabled)
     if "visibility" in data:
         visibility = clean_visibility(data.get("visibility"))
-        _assert_private_readable(row.hook_name, visibility)
+        _assert_visibility(row.hook_name, visibility)
         row.visibility = visibility
         fields.append(StorageBackend.visibility)
     if "config" in data:

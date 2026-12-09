@@ -1,5 +1,5 @@
 <script setup>
-import { computed, onMounted, reactive, ref } from 'vue'
+import { computed, onMounted, reactive, ref, watch } from 'vue'
 
 import { api, errorMessage } from '@/api/client'
 import { hookText, nodeText } from '@/components/hook/text'
@@ -31,6 +31,21 @@ const fields = computed(
 const driverPrivateReadable = computed(
   () => drivers.value.find((item) => item.name === form.hook_name)?.private_readable !== false,
 )
+//: 驱动声明 __visibility__ = "private" 时没有直链，公开行只会存下一条废链接。
+const driverPublicReadable = computed(
+  () => drivers.value.find((item) => item.name === form.hook_name)?.public_readable !== false,
+)
+//: 切换驱动时把不可用的访问方式换掉，避免带着被置灰的选项提交。
+watch(
+  () => form.hook_name,
+  () => {
+    if (form.visibility === 'private' && !driverPrivateReadable.value) {
+      form.visibility = 'public'
+    } else if (form.visibility === 'public' && !driverPublicReadable.value) {
+      form.visibility = 'private'
+    }
+  },
+)
 
 async function load() {
   loading.value = true
@@ -46,12 +61,14 @@ async function load() {
 }
 
 function openCreate() {
+  const driver = drivers.value[0]
   Object.assign(form, {
     id: null,
     name: '',
-    hook_name: drivers.value[0]?.name || '',
+    hook_name: driver?.name || '',
     priority: null,
-    visibility: 'public',
+    //: 默认值跟着驱动走：只能经 sapic 读的存储从 private 开始。
+    visibility: driver?.public_readable === false ? 'private' : 'public',
     config: {},
   })
   dialog.value = true
@@ -76,6 +93,10 @@ async function save() {
   }
   if (form.visibility === 'private' && !driverPrivateReadable.value) {
     ElMessage.warning(t('backends.privateUnsupported'))
+    return
+  }
+  if (form.visibility === 'public' && !driverPublicReadable.value) {
+    ElMessage.warning(t('backends.publicUnsupported'))
     return
   }
   const payload = {
@@ -319,7 +340,11 @@ onMounted(load)
         </el-form-item>
         <el-form-item :label="t('backends.accessLabel')">
           <el-select v-model="form.visibility" style="width: 100%">
-            <el-option :label="t('backends.accessPublic')" value="public" />
+            <el-option
+              :label="t('backends.accessPublic')"
+              value="public"
+              :disabled="!driverPublicReadable"
+            />
             <el-option
               :label="t('backends.accessPrivate')"
               value="private"
@@ -329,6 +354,9 @@ onMounted(load)
           <div class="hint">
             {{ t('backends.accessPublicHint') }}
             {{ t('backends.accessPrivateHint') }}
+            <template v-if="!driverPublicReadable">
+              {{ t('backends.noPublicLink') }}
+            </template>
             <template v-if="!driverPrivateReadable">
               {{ t('backends.noUpimgUrl') }}
             </template>

@@ -1,5 +1,5 @@
 <script setup>
-import { computed, inject } from 'vue'
+import { computed, inject, ref } from 'vue'
 
 import HookDataTable from './HookDataTable.vue'
 import NodeField from './NodeField.vue'
@@ -58,7 +58,10 @@ const textClass = computed(() => ({
 
 function px(value) {
   if (value === undefined || value === null || value === '') return undefined
-  return typeof value === 'number' ? `${value}px` : value
+  if (typeof value === 'number') return `${value}px`
+  //: 清洗层把 ``width``/``height`` 统一成字符串（``28`` 变 ``"28"``），不带单位的
+  //: 数字在浏览器里是无效值，整条样式会被丢掉——徽章图于是按原始尺寸铺满页脚。
+  return /^\d+(?:\.\d+)?$/.test(value) ? `${value}px` : value
 }
 
 async function onButton() {
@@ -86,6 +89,20 @@ async function onRowAction(action) {
     withForm: true,
     confirm: action.confirm,
   })
+}
+
+//: ``preview_src``：文案只是触发点，点击在光箱里看原图，图片本身不进页面
+//: （页脚放收款码这类场景，缩略图会把布局挤变形）。同时给了 href 也只弹图。
+const viewerSrc = ref('')
+
+function onLink(event) {
+  if (!props.node.preview_src) return
+  event.preventDefault()
+  viewerSrc.value = props.node.preview_src
+}
+
+function closeViewer() {
+  viewerSrc.value = ''
 }
 </script>
 
@@ -129,6 +146,21 @@ async function onRowAction(action) {
       :key="child.id || index"
       :node="child"
     />
+  </div>
+
+  <!-- 贴边悬浮：收起是竖排文字，hover/聚焦向右展开面板 -->
+  <div v-else-if="node.type === 'dock'" class="node-dock">
+    <div class="node-dock__handle" tabindex="0" role="button">
+      <el-icon v-if="icon"><component :is="icon" /></el-icon>
+      <span class="node-dock__text">{{ nodeText(node) }}</span>
+    </div>
+    <div class="node-dock__panel">
+      <NodeRenderer
+        v-for="(child, index) in node.children"
+        :key="child.id || index"
+        :node="child"
+      />
+    </div>
   </div>
 
   <el-tabs v-else-if="node.type === 'tabs'">
@@ -180,14 +212,27 @@ async function onRowAction(action) {
     </el-tag>
   </div>
 
-  <el-image
+  <!-- 图片：带 href 时整块可点外跳，preview 另走光箱，否则只是展示 -->
+  <component
+    :is="node.href ? 'a' : 'div'"
     v-else-if="node.type === 'image'"
-    class="node-image"
-    :src="node.src"
-    :alt="node.alt || ''"
-    :fit="node.fit || 'contain'"
-    :style="{ width: px(node.width), height: px(node.height), maxWidth: '100%' }"
-  />
+    class="node-image-wrap"
+    :href="node.href || undefined"
+    :target="node.href ? '_blank' : undefined"
+    rel="noopener noreferrer"
+  >
+    <el-image
+      class="node-image"
+      :class="{ 'is-previewable': node.preview, 'is-auto': !node.width }"
+      :src="node.src"
+      :alt="node.alt || ''"
+      :fit="node.fit || 'contain'"
+      :style="{ width: px(node.width), height: px(node.height), maxWidth: '100%' }"
+      :preview-src-list="node.preview ? [node.src] : []"
+      :hide-on-click-modal="true"
+      preview-teleported
+    />
+  </component>
 
   <pre v-else-if="node.type === 'code'" class="node-code"><code>{{ nodeText(node) }}</code></pre>
 
@@ -248,11 +293,13 @@ async function onRowAction(action) {
   <el-link
     v-else-if="node.type === 'link'"
     class="node-link"
+    :class="{ 'is-previewable': node.preview_src }"
     :type="node.variant && node.variant !== 'default' ? buttonType : 'primary'"
     underline="never"
-    :href="node.href"
+    :href="node.preview_src ? undefined : node.href"
     :target="node.target === 'blank' ? '_blank' : '_self'"
     rel="noopener noreferrer"
+    @click="onLink"
   >
     <el-icon v-if="icon"><component :is="icon" /></el-icon>
     {{ nodeText(node) }}
@@ -277,4 +324,13 @@ async function onRowAction(action) {
       </el-dropdown-menu>
     </template>
   </el-dropdown>
+
+  <!-- 文案触发的原图预览：懒得让每个可点文案自带一份 image 节点 -->
+  <el-image-viewer
+    v-if="viewerSrc"
+    :url-list="[viewerSrc]"
+    teleported
+    hide-on-click-modal
+    @close="closeViewer"
+  />
 </template>

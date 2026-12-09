@@ -29,6 +29,117 @@ def test_unsafe_href_is_dropped():
     assert node["target"] == "self"
 
 
+def test_link_can_open_an_image_instead_of_navigating():
+    node = ui.clean_node(
+        {"type": "link", "text": "赞助", "preview_src": "https://cdn.example.com/qr.png"}
+    )
+    assert node == {
+        "type": "link",
+        "text": "赞助",
+        "preview_src": "https://cdn.example.com/qr.png",
+        "target": "self",
+    }
+
+    #: 图片地址和 href 同一套校验；两个都不可用时节点什么也做不了，直接丢掉。
+    assert (
+        ui.clean_node({"type": "link", "text": "x", "preview_src": "javascript:alert(1)"})
+        is None
+    )
+    assert (
+        ui.clean_node({"type": "link", "text": "x", "preview_src": "//evil.com/qr.png"})
+        is None
+    )
+
+    both = ui.clean_node(
+        {"type": "link", "text": "x", "href": "/a", "preview_src": "/raw/{sha}"},
+        context={"sha": "abc"},
+    )
+    assert both["href"] == "/a"
+    assert both["preview_src"] == "/raw/abc"
+
+
+def test_link_target_is_a_string_not_a_flag():
+    node = ui.clean_node(
+        {"type": "link", "text": "x", "href": "https://a.com", "target": "blank"}
+    )
+    assert node["target"] == "blank"
+    #: 未知取值按当前页处理；布尔值不会被当成 ``blank``。
+    for bad in ("evil", True, 1):
+        node = ui.clean_node(
+            {"type": "link", "text": "x", "href": "https://a.com", "target": bad}
+        )
+        assert node["target"] == "self"
+
+
+def test_image_can_link_out():
+    node = ui.clean_node(
+        {"type": "image", "src": "/raw/qr.png", "href": "https://afdian.com/a/x"}
+    )
+    assert node["src"] == "/raw/qr.png"
+    assert node["href"] == "https://afdian.com/a/x"
+
+    #: 非法链接只让图片不可点，不会把整张图丢掉。
+    node = ui.clean_node(
+        {"type": "image", "src": "/raw/qr.png", "href": "javascript:alert(1)"}
+    )
+    assert "href" not in node
+
+
+def test_dock_keeps_its_children():
+    node = ui.clean_node(
+        {
+            "type": "dock",
+            "text": "赞助",
+            "children": [
+                {"type": "image", "src": "/raw/qr.png", "height": 160},
+                {"type": "link", "text": "afdian.com", "href": "https://afdian.com/a/x"},
+            ],
+        }
+    )
+    assert node["type"] == "dock"
+    assert node["text"] == "赞助"
+    assert [child["type"] for child in node["children"]] == ["image", "link"]
+
+    #: 没有内容也保留容器：前端照样渲染手把，只是面板是空的。
+    empty = ui.clean_node({"type": "dock", "text": "赞助"})
+    assert empty == {"type": "dock", "text": "赞助"}
+
+
+def test_image_src_is_validated_like_a_link():
+    #: 伪协议与协议相对地址都拒绝；没有可用 src 的图片节点直接丢掉。
+    assert ui.clean_node({"type": "image", "src": "javascript:alert(1)"}) is None
+    assert ui.clean_node({"type": "image", "src": "//evil.com/x.png"}) is None
+    assert ui.clean_node({"type": "image", "alt": "no source"}) is None
+
+    node = ui.clean_node(
+        {
+            "type": "image",
+            "src": "/raw/{sha}",
+            "alt": "预览",
+            "fit": "cover",
+            "width": 120,
+        },
+        context={"sha": "abc"},
+    )
+    assert node["src"] == "/raw/abc"
+    assert node["alt"] == "预览"
+    assert node["fit"] == "cover"
+    #: ``width`` 是字符串键，前端按 px 处理。
+    assert node["width"] == "120"
+
+
+def test_image_preview_flag_enables_the_lightbox():
+    node = ui.clean_node(
+        {"type": "image", "src": "https://cdn.example.com/a.png", "preview": True}
+    )
+    assert node["preview"] is True
+
+    #: 默认关闭：未声明时不输出，前端就不会绑定放大预览。
+    assert "preview" not in ui.clean_node(
+        {"type": "image", "src": "https://cdn.example.com/a.png"}
+    )
+
+
 def test_button_must_use_a_declared_action():
     assert (
         ui.clean_node({"type": "button", "text": "x", "action": "rm"}, actions={"ping"})

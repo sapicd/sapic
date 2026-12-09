@@ -573,11 +573,13 @@ onBeforeUnmount(() => {
       </div>
     </div>
 
+    <!--: 样式类直接给 HookSlot：它的根元素自带 `v-if="blocks.length"`，
+        没有钩子节点时整块不存在，不会像外包一层 div 那样留下白底空条。 -->
     <HookSlot
       v-if="session.authenticated"
+      class="upload-hook"
       slot="upload.after"
       show-title
-      style="margin-top: 16px"
     />
   </div>
 </template>

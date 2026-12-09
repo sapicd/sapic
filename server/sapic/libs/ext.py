@@ -76,6 +76,14 @@ DRIVER_OPTIONAL_FUNCS = ("upimg_delete",)
 #: anonymous reads). Local objects are streamed from disk and need no URL.
 DRIVER_READ_FUNC = "upimg_url"
 
+#: Optional metadata for ``upload``: which backend access modes the driver can
+#: serve. ``"private"`` means the storage has no direct link at all, so the
+#: service layer refuses ``public`` for it instead of storing dead URLs.
+VISIBILITY_ATTR = "__visibility__"
+VISIBILITY_PUBLIC = "public"
+VISIBILITY_PRIVATE = "private"
+DEFAULT_VISIBILITY_MODES = (VISIBILITY_PUBLIC, VISIBILITY_PRIVATE)
+
 #: Required by ``processor``: rewrite the payload before it is stored.
 PROCESSOR_FUNCS = ("upimg_stream_processor",)
 
@@ -162,6 +170,55 @@ def supports_private_read(module) -> bool:
     )
 
 
+def declared_visibility(module) -> tuple[str, ...]:
+    """The driver's raw ``__visibility__`` declaration, normalised.
+
+    Accepted shapes are ``"private"``, ``"public,private"`` or a sequence, so a
+    driver can be written in either style. Empty when the hook declares nothing.
+    """
+    declared = getattr(module, VISIBILITY_ATTR, None)
+    if isinstance(declared, str):
+        parts = [
+            item.strip().lower() for item in declared.replace(",", " ").split()
+        ]
+    elif isinstance(declared, (list, tuple, set)):
+        parts = [str(item).strip().lower() for item in declared]
+    else:
+        return ()
+    modes = []
+    for item in parts:
+        if item and item not in modes:
+            modes.append(item)
+    return tuple(modes)
+
+
+def visibility_modes(module) -> tuple[str, ...]:
+    """Access modes the driver can actually serve, ``public`` first.
+
+    A driver publishes a direct link by returning ``src``; a plain protocol
+    endpoint (WebDAV, an intranet server) has none, so it declares
+    ``__visibility__ = "private"`` and the admin page stops offering ``public``.
+    ``private`` additionally needs :data:`DRIVER_READ_FUNC` -- a declaration
+    without it is dropped here and reported by :func:`warnings_of`, because a
+    backend that cannot be read would fail on every request.
+    """
+    declared = declared_visibility(module) or DEFAULT_VISIBILITY_MODES
+    modes = [
+        mode for mode in DEFAULT_VISIBILITY_MODES if mode in declared
+    ] or list(DEFAULT_VISIBILITY_MODES)
+    if VISIBILITY_PRIVATE in modes and not supports_private_read(module):
+        modes.remove(VISIBILITY_PRIVATE)
+    #: 只声明了 private 却没有 upimg_url：退回公开直链，告警见 warnings_of。
+    if not modes:
+        modes = [VISIBILITY_PUBLIC]
+    return tuple(modes)
+
+
+def supports_public_read(module) -> bool:
+    """Whether the driver may be marked ``public`` (it hands out a direct link)."""
+    return is_driver(module) and VISIBILITY_PUBLIC in visibility_modes(module)
+
+
 def kind_of(module) -> str:
     """Extension kind declared by the hook, ``ui`` for anything else.
 
@@ -204,6 +261,20 @@ def warnings_of(module) -> list[str]:
                 % name
                 for name in missing_callables(module, DRIVER_OPTIONAL_FUNCS)
             ]
+        declared = declared_visibility(module)
+        problems += [
+            "storage driver declares an unknown visibility: %s" % mode
+            for mode in declared
+            if mode not in DEFAULT_VISIBILITY_MODES
+        ]
+        if (
+            VISIBILITY_PRIVATE in declared
+            and not supports_private_read(module)
+        ):
+            problems.append(
+                "storage driver declares private visibility but is missing %s"
+                % DRIVER_READ_FUNC
+            )
     elif catalog == CATALOG_PROCESSOR:
         problems += [
             "processor is missing required function: %s" % name

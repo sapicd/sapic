@@ -407,3 +407,197 @@ def test_imgproc_max_dimensions(app):
     assert module._max_dimensions({"max_width": 800, "max_height": 600}) == (800, 600)
     assert module._max_dimensions({}) == (module.DEFAULT_MAX_WIDTH, module.DEFAULT_MAX_HEIGHT)
     assert module._max_dimensions({"max_width": 99999, "max_height": 0}) == (module.MAX_DIM, module.MIN_DIM)
+
+
+def _plain_png(module, size, color="white"):
+    source = BytesIO()
+    module.Image.new("RGB", size, color).save(source, "PNG")
+    return source.getvalue()
+
+
+def _colors_on_a_white_canvas(picture):
+    """How many distinct colours a (mostly white) picture has."""
+    return picture.convert("RGB").getcolors(maxcolors=1000000)
+
+
+def test_imgproc_text_watermark_renders(app):
+    module = module_of(app, "imgproc")
+    if module.Image is None:
+        pytest.skip("Pillow is not installed")
+
+    result = module.upimg_stream_processor(
+        _plain_png(module, (200, 160)),
+        ".png",
+        {"to_webp": False, "watermark": True, "watermark_text": "TEST"},
+    )
+
+    assert result["code"] == 0
+    with module.Image.open(BytesIO(result["data"]["stream"])) as out:
+        assert len(_colors_on_a_white_canvas(out)) > 1
+
+
+def test_imgproc_watermark_position_is_respected(app):
+    module = module_of(app, "imgproc")
+    if module.Image is None:
+        pytest.skip("Pillow is not installed")
+
+    result = module.upimg_stream_processor(
+        _plain_png(module, (200, 160)),
+        ".png",
+        {
+            "to_webp": False,
+            "watermark": True,
+            "watermark_text": "TEST",
+            "watermark_position": "bottom-right",
+        },
+    )
+
+    with module.Image.open(BytesIO(result["data"]["stream"])) as out:
+        picture = out.convert("RGB")
+        assert len(picture.crop((0, 0, 40, 40)).getcolors(maxcolors=1000000)) == 1
+        assert len(picture.crop((140, 100, 200, 160)).getcolors(maxcolors=1000000)) > 1
+
+
+def test_imgproc_tile_watermark_covers_the_canvas(app):
+    module = module_of(app, "imgproc")
+    if module.Image is None:
+        pytest.skip("Pillow is not installed")
+
+    result = module.upimg_stream_processor(
+        _plain_png(module, (200, 160)),
+        ".png",
+        {
+            "to_webp": False,
+            "watermark": True,
+            "watermark_text": "X",
+            "watermark_position": "tile",
+        },
+    )
+
+    with module.Image.open(BytesIO(result["data"]["stream"])) as out:
+        picture = out.convert("RGB")
+        assert len(picture.crop((0, 0, 40, 40)).getcolors(maxcolors=1000000)) > 1
+        assert len(picture.crop((140, 100, 200, 160)).getcolors(maxcolors=1000000)) > 1
+
+
+def test_imgproc_image_watermark_from_a_local_file(app, tmp_path):
+    module = module_of(app, "imgproc")
+    if module.Image is None:
+        pytest.skip("Pillow is not installed")
+
+    logo = tmp_path / "logo.png"
+    module.Image.new("RGBA", (40, 20), (255, 0, 0, 255)).save(logo, "PNG")
+
+    result = module.upimg_stream_processor(
+        _plain_png(module, (200, 160)),
+        ".png",
+        {
+            "to_webp": False,
+            "watermark": True,
+            "watermark_type": "image",
+            "watermark_image": str(logo),
+            "watermark_scale": 30,
+            "watermark_opacity": 100,
+        },
+    )
+
+    assert result["code"] == 0
+    with module.Image.open(BytesIO(result["data"]["stream"])) as out:
+        picture = out.convert("RGB")
+    bottom = picture.crop((100, 100, 200, 160))
+    reds = [color for _, color in bottom.getcolors(maxcolors=1000000) if color[0] > color[2] + 20]
+    assert reds
+
+
+def test_imgproc_image_watermark_missing_file_is_skipped(app, tmp_path):
+    module = module_of(app, "imgproc")
+    if module.Image is None:
+        pytest.skip("Pillow is not installed")
+
+    result = module.upimg_stream_processor(
+        _plain_png(module, (200, 160)),
+        ".png",
+        {
+            "to_webp": False,
+            "watermark": True,
+            "watermark_type": "image",
+            "watermark_image": str(tmp_path / "missing.png"),
+        },
+    )
+
+    assert result["code"] == 0
+    with module.Image.open(BytesIO(result["data"]["stream"])) as out:
+        assert len(_colors_on_a_white_canvas(out)) == 1
+
+
+def test_imgproc_watermark_skips_tiny_images(app):
+    module = module_of(app, "imgproc")
+    if module.Image is None:
+        pytest.skip("Pillow is not installed")
+
+    result = module.upimg_stream_processor(
+        _plain_png(module, (40, 40)),
+        ".png",
+        {"to_webp": False, "watermark": True, "watermark_text": "TEST"},
+    )
+
+    assert result["code"] == 0
+    with module.Image.open(BytesIO(result["data"]["stream"])) as out:
+        assert len(_colors_on_a_white_canvas(out)) == 1
+
+
+def test_imgproc_watermark_without_text_leaves_pixels_alone(app):
+    module = module_of(app, "imgproc")
+    if module.Image is None:
+        pytest.skip("Pillow is not installed")
+
+    result = module.upimg_stream_processor(
+        _plain_png(module, (200, 160)),
+        ".png",
+        {"to_webp": False, "watermark": True, "watermark_text": "   "},
+    )
+
+    assert result["code"] == 0
+    with module.Image.open(BytesIO(result["data"]["stream"])) as out:
+        assert len(_colors_on_a_white_canvas(out)) == 1
+
+
+def test_imgproc_watermark_keeps_jpeg_encodable(app):
+    module = module_of(app, "imgproc")
+    if module.Image is None:
+        pytest.skip("Pillow is not installed")
+
+    source = BytesIO()
+    module.Image.new("RGB", (400, 300), "blue").save(source, "JPEG")
+
+    result = module.upimg_stream_processor(
+        source.getvalue(),
+        ".jpg",
+        {"to_webp": False, "quality": 90, "watermark": True, "watermark_text": "TEST"},
+    )
+
+    assert result["code"] == 0
+    assert result["suffix"] in (".jpg", ".jpeg")
+    with module.Image.open(BytesIO(result["data"]["stream"])) as out:
+        assert out.format == "JPEG"
+        assert out.mode == "RGB"
+
+
+def test_imgproc_watermark_font_falls_back(app):
+    module = module_of(app, "imgproc")
+    if module.ImageFont is None:
+        pytest.skip("Pillow is not installed")
+
+    font = module._load_font(20, {"watermark_font": "/nonexistent/font.ttf"})
+    assert font is not None
+
+
+def test_imgproc_watermark_is_off_by_default(app):
+    module = module_of(app, "imgproc")
+    if module.Image is None:
+        pytest.skip("Pillow is not installed")
+
+    source = _plain_png(module, (200, 160))
+    result = module.upimg_stream_processor(source, ".png", {"to_webp": False})
+
+    assert result["data"]["stream"] == source

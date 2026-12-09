@@ -293,6 +293,8 @@ export default {
     name: 'Name',
     namePlaceholder: 'Leave empty to derive it from the driver name',
     needConfig: 'Needs setup',
+    noPublicLink:
+      'This driver only exposes its protocol endpoint and has no direct link, so it can only be a private backend.',
     noUpimgUrl: 'This driver does not implement upimg_url, so it can only be a public backend.',
     priority: 'Priority',
     priorityFailed: 'Failed to change the priority',
@@ -301,6 +303,7 @@ export default {
     privateAccessHint: 'The bucket is private; every access goes through /raw with a server-signed URL',
     privateUnsupported: 'This driver cannot read privately, use a public direct link or another driver',
     publicAccessHint: 'The bucket is publicly readable, public images use the driver direct link',
+    publicUnsupported: 'This driver has no public direct link, switch to private access or another driver',
     title: 'Storage backends',
     toggledOff: 'Disabled',
     toggledOn: 'Enabled',
@@ -584,6 +587,11 @@ export default {
       'Imported links only store the address: nothing is downloaded and no storage is used. Public albums show the origin address directly, private ones are relayed by this site. Deleting the record never touches the origin. Only https public links are accepted; intranet addresses (including domains resolving into the intranet) cannot be imported.',
     importItemError: '{url}: {message}',
     importLabel: 'Image links (one per line, spaces and commas also work)',
+    importModeDownload: 'Download to this site',
+    importModeLabel: 'Import mode',
+    importModeLink: 'Register links only',
+    importStoreHint:
+      'Downloads the images into this site: storage and account quota are used, and the format, size and video switches are checked again. Public images then use this site direct link. At most 10 links per request, downloaded one by one; failures are listed in the result.',
     importTitle: 'Import external images',
     imported: 'Imported {n} link(s)',
     loadFailed: 'Failed to load images',
@@ -1042,6 +1050,14 @@ export default {
     confirmText: 'Run "{action}"?',
     confirmTitle: 'Confirm action',
     dataLoadFailed: 'Failed to load the data',
+    fileClear: 'Clear',
+    fileEmpty: 'No file selected',
+    fileNoMatch: 'No file matches the filter',
+    filePick: 'Choose files',
+    fileSelected: '{count} file(s) selected ({size})',
+    fileTooLarge: 'Exceeds the size limit ({size}); the rest was dropped',
+    fileTooMany: 'At most {max} file(s) kept; the rest was dropped',
+    folderPick: 'Choose a folder',
     oidc: {
       description: 'Standard OpenID Connect single sign-on',
       fields: {
@@ -1068,7 +1084,7 @@ export default {
       title: 'OIDC single sign-on',
     },
     imgproc: {
-      description: 'Built-in image processor (compression, format, resize, …)',
+      description: 'Built-in image processor (compression, format, resize, watermark, …)',
       fields: {
         quality: {
           hint: '1-100; 100=no compression, lower values produce smaller files',
@@ -1089,6 +1105,50 @@ export default {
         max_height: {
           hint: 'Images taller than this will be scaled down proportionally',
           label: 'Max height (px)',
+        },
+        watermark: {
+          hint: 'Stamp text or an image onto uploads; animations and images under 64px on the short edge are skipped',
+          label: 'Add watermark',
+        },
+        watermark_type: {
+          hint: 'Text uses "Watermark text"; image uses the file on the server',
+          label: 'Watermark type',
+          options: { text: 'Text', image: 'Image' },
+        },
+        watermark_text: {
+          hint: 'CJK text needs a suitable font; leave "Watermark font" empty to auto-detect one',
+          label: 'Watermark text',
+          placeholder: 'e.g. © example.com',
+        },
+        watermark_image: {
+          hint: 'Absolute path to a PNG/JPG on the server, scaled by "Watermark size"; skipped when unreadable',
+          label: 'Watermark image (local path)',
+          placeholder: 'e.g. /srv/sapic/logo.png',
+        },
+        watermark_position: {
+          hint: 'Tiling covers the whole image, which is what anti-copy use cases want',
+          label: 'Watermark position',
+          options: {
+            'bottom-right': 'Bottom right',
+            'bottom-left': 'Bottom left',
+            'top-right': 'Top right',
+            'top-left': 'Top left',
+            center: 'Center',
+            tile: 'Tiled',
+          },
+        },
+        watermark_opacity: {
+          hint: '0=invisible (no watermark), 100=fully opaque',
+          label: 'Watermark opacity (%)',
+        },
+        watermark_scale: {
+          hint: 'Watermark height as a percentage of the short edge; default 8',
+          label: 'Watermark size (%)',
+        },
+        watermark_font: {
+          hint: 'Must point to a .ttf/.ttc for CJK text; when no font works the watermark is skipped, the upload is not',
+          label: 'Watermark font (local path)',
+          placeholder: 'Auto-detect when empty',
         },
       },
       title: 'Image processing',

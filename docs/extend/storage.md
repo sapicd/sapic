@@ -76,7 +76,7 @@ def upimg_url(save_result, filename="", backend=None, expires=300) -> dict      
 
 | 取值 | 桶的读权限 | 公开图的 `src` | `/raw/<sha>` 的读法 |
 | --- | --- | --- | --- |
-| `public`（默认） | 公有读（+ CDN 域名） | 直接给驱动返回的直链 | 本地 `send_file`；远程 302（公开图）或转发（私有图） |
+| `public`（默认，驱动支持时） | 公有读（+ CDN 域名） | 直接给驱动返回的直链 | 本地 `send_file`；远程 302（公开图）或转发（私有图） |
 | `private` | **私有读**，匿名请求 403 | 固定 `/raw/<sha>` | 本地 `send_file`；远程先调 `upimg_url` 拿临时地址，再由 sapic 转发 |
 
 `private` 的完整流程：
@@ -103,9 +103,32 @@ def upimg_url(save_result, filename="", backend=None, expires=300) -> dict      
   （`driver cannot read private objects: missing upimg_url`），后台「访问方式」里的该选项也会置灰。
 - `up2local` 例外：本地对象由 `send_file` 直接读盘，不需要 `upimg_url`，可以设 `private`。
 - `visibility` 默认 `public`；本次升级前的存量后端行由迁移 `v011` 一次性回填为 `public`，行为不变。
+  驱动声明了 `__visibility__` 时以声明为准，见下一节。
 - 转发目标是服务端产生的地址，因此 `/raw` 调用 `open_remote(..., allow_private=True)`：自建 MinIO
   在 `10.x`/`192.168.x` 也能读。用户提交的 URL（URL 上传、外链登记）仍然走公网校验，二者不可混用。
-- 私有桶会**失去 CDN 直链**：公开图也要过 sapic。若需要公开图直链，应使用 `public` 后端。
+
+私有桶会**失去 CDN 直链**：公开图也要过 sapic。若需要公开图直链，应使用 `public` 后端。
+
+## 驱动声明访问方式
+
+驱动可以在模块里声明自己能服务哪些访问方式：
+
+```python
+__visibility__ = "private"            # 只允许私有：没有直链，读取一律走 /raw
+__visibility__ = "public,private"     # 两种都允许，与不声明等价
+__visibility__ = ("public", "private")  # 也接受序列写法
+```
+
+- **不声明** = 两种都允许。绝大多数对象存储属于这一类：配了 `domain` 就有直链（`public`），
+  没配就走 `upimg_url`（`private`）。
+- 声明里**没有 `public`**：后台「访问方式」的公开项置灰，`POST/PATCH /api/v2/backends` 传
+  `public` 返回 400（`driver does not support public access: it has no direct link`）；
+  `sync_backends()` 自动建行、以及建行时省略 `visibility`，都用剩下的一种。
+- 声明里**没有 `private`**：私有项置灰；声明了 `private` 却没实现 `upimg_url` 时私有按不可用处理
+  （退回 `public`），并在钩子清单的 `warnings` 里提示 `declares private visibility but is missing upimg_url`。
+- 只有协议端点、拿不到直链的存储（WebDAV、内网文件服务）应当声明 `"private"`：`public` 行
+  只会存下一条用不了的地址，公开图预览会变成 403/404。
+- 写错的值（如 `"internal"`）不猜：按默认两种处理，同时进 `warnings`。
 
 内置驱动的实现方式可以直接参照：
 

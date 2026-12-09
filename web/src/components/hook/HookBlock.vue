@@ -43,6 +43,23 @@ function collectDefaults(nodes) {
 collectDefaults(props.nodes)
 watch(() => props.nodes, (nodes) => collectDefaults(nodes))
 
+//: ``file`` 节点把 File 数组放进 values；有文件时整包改走 multipart，
+//: 其余字段仍以 JSON 放在 ``values`` 里，后端按 ``files.<key>`` 取字节。
+function splitFiles(body) {
+  const plain = {}
+  const files = []
+  for (const [key, value] of Object.entries(body)) {
+    if (value instanceof File) {
+      files.push([key, [value]])
+    } else if (Array.isArray(value) && value.some((item) => item instanceof File)) {
+      files.push([key, value.filter((item) => item instanceof File)])
+    } else {
+      plain[key] = value
+    }
+  }
+  return { plain, files }
+}
+
 async function runAction(action, options = {}) {
   const { withForm = false, confirm = false, row = null } = options
 
@@ -58,15 +75,29 @@ async function runAction(action, options = {}) {
     }
   }
 
+  const body = withForm ? { ...values } : {}
+  const { plain, files } = splitFiles(body)
+  const url = `/hooks/${props.hook}/actions/${action}`
+
   let result
   try {
-    result = await api.post(`/hooks/${props.hook}/actions/${action}`, {
-      json: {
-        values: withForm ? { ...values } : {},
-        row,
-        context: props.context,
-      },
-    })
+    if (files.length) {
+      const form = new FormData()
+      form.append('values', JSON.stringify(plain))
+      if (row !== null && row !== undefined) {
+        form.append('row', JSON.stringify(row))
+      }
+      for (const [key, items] of files) {
+        for (const file of items) {
+          form.append(`files.${key}`, file, file.name)
+        }
+      }
+      result = await api.post(url, { form })
+    } else {
+      result = await api.post(url, {
+        json: { values: body, row, context: props.context },
+      })
+    }
   } catch (error) {
     ElMessage.error(errorMessage(error, t('hooks.actionFailed')))
     return undefined

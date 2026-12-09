@@ -513,6 +513,9 @@ class HookManager:
             payload=payload,
             context=self._hook_context(name, context),
             values=dict(payload.get("values") or {}),
+            #: ``file`` 节点的字节：``{key: [FileStorage, ...]}``，动作自己按站点
+            #: 策略校验（后缀、大小、配额），核心只负责把浏览器选的文件送进来。
+            files=dict(payload.get("files") or {}),
         )
         try:
             result = func(**self._accepted_kwargs(func, kwargs))

@@ -11,7 +11,7 @@ sapic 的插件叫**钩子（hook）**：一个 Python 模块或包，被核心�
 | `__catalog__` | kind | 必需函数 | 作用 | 核心落点 |
 | --- | --- | --- | --- | --- |
 | `auth` | `provider` | `oidc_authorize_url`、`oidc_exchange` | 第三方登录 | `views/auth.py` 的 `/auth/oidc/<name>` |
-| `upload` | `driver` | `upimg_save`（`upimg_delete` 可选，私有桶还要 `upimg_url`） | 对象存储驱动 | `libs/storage.py` 的上传/读取/删除 |
+| `upload` | `driver` | `upimg_save`（`upimg_delete` 可选，私有桶还要 `upimg_url`） | 对象存储驱动；可用 `__visibility__` 声明只支持哪些访问方式 | `libs/storage.py` 的上传/读取/删除 |
 | `processor` | `processor` | `upimg_stream_processor` | 上传前改写数据 | `libs/images.process_stream` |
 | `mail` | `mail` | `send_mail`（`mail_ready` 可选，报告配置是否完整） | 邮件发送通道 | `libs/mail.py`（配置完整时优先于 SMTP） |
 | `moderator` | `moderator` | `review_image` | 内容审核（鉴黄等）：先发后审，**只拦不删** | `libs/review.py` 的扫描（`flask sa review-pending`） |
@@ -25,7 +25,8 @@ sapic 的插件叫**钩子（hook）**：一个 Python 模块或包，被核心�
 1. **发现**：扫描包内 `server/sapic/hooks/*.py`（`family=local`），
    再按 `hooks_imported` 设置里的模块名 `import`（`family=third`，
    模块来自 `HOOK_PKG_STORAGE_DIR` 或已安装的 site-packages）。
-2. **校验元数据**：缺 `__version__` / `__author__` 的模块被跳过并记日志，不影响其它钩子。
+2. **校验元数据**：缺 `__version__` / `__author__` 的模块被跳过并记日志，不影响其它钩子；
+   存储驱动还可以声明 `__visibility__`，见[驱动声明访问方式](storage.md#驱动声明访问方式)。
 3. **启停**：`hooks_state` 里的布尔值优先，缺省看模块自己的 `__state__`（默认启用）。
 4. **配置**：`hooks_config` 存钩子级配置，字段由 `hook_manifest()` 的 `config_schema` 声明，
    后台钩子页据此渲染表单（`PUT /api/v2/hooks/config/<name>`）。

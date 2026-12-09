@@ -1,13 +1,74 @@
 # -*- coding: utf-8 -*-
 """Hook UI endpoints: catalogue, manifests, slots, actions and datasets."""
 
-from sapic.models import User
+import base64
+import io
+
+from sapic.libs.settings import set_setting
+from sapic.models import Image, User
 
 USER = {
     "username": "alice",
     "password": "secret123",
     "email": "alice@example.com",
 }
+
+#: Minimal third-party hook: one public file node and one user-scoped action.
+ECHO_HOOK = """
+__version__ = "0.0.1"
+__author__ = "tester <t@example.com>"
+__description__ = "multipart echo"
+__catalog__ = ""
+__state__ = "disabled"
+
+
+def hook_manifest():
+    return {
+        "title": "Echo",
+        "actions": [
+            {"name": "upload", "label": "Upload", "scope": "user", "with_form": True},
+        ],
+        "slots": [{"name": "upload.after"}],
+    }
+
+
+def slot_upload_after(context=None, values=None, **kwargs):
+    return [
+        {
+            "type": "file",
+            "key": "folder",
+            "label": "Folder",
+            "multiple": True,
+            "directory": True,
+            "accept": "image/*",
+            "max_files": 5,
+            "max_bytes": 1024,
+        }
+    ]
+
+
+def action_upload(values=None, files=None, context=None, payload=None, **kwargs):
+    items = (files or {}).get("folder") or []
+    names = ",".join(item.filename for item in items)
+    return {
+        "code": 0,
+        "message": "page=%s files=%s" % ((values or {}).get("page"), names),
+        "toast": {"level": "success", "text": "ok"},
+    }
+"""
+
+
+def install_hook(app, tmp_path, name, source):
+    """Drop a throwaway hook module into a temp path and reload the manager."""
+    package_dir = tmp_path / "hookpkg"
+    package_dir.mkdir(exist_ok=True)
+    (package_dir / ("%s.py" % name)).write_text(source, encoding="utf-8")
+    with app.app_context():
+        manager = app.extensions["hooks"]
+        manager.paths.append(package_dir)
+        set_setting("hooks_state", {name: True})
+        manager.reload()
+    return manager
 
 
 def signin(client, app=None, admin=False):
@@ -252,16 +313,27 @@ def test_config_roundtrip(app, client):
         for item in client.get("/api/v2/hooks/config").get_json()["data"]["items"]
     }
     assert set(items["up2local"]["values"]) == {"root", "domain"}
-    #: processor 钩子也走同一套配置页：imgproc 具备压缩、格式、尺寸开关。
+    #: processor 钩子也走同一套配置页：imgproc 具备压缩、格式、尺寸与水印开关。
     assert items["imgproc"]["values"] == {
         "quality": 100,
         "to_webp": True,
         "resize": False,
         "max_width": 4096,
         "max_height": 4096,
+        "watermark": False,
+        "watermark_type": "text",
+        "watermark_text": "",
+        "watermark_image": "",
+        "watermark_position": "bottom-right",
+        "watermark_opacity": 35,
+        "watermark_scale": 8,
+        "watermark_font": "",
     }
     assert [field["key"] for field in items["imgproc"]["fields"]] == [
         "quality", "to_webp", "resize", "max_width", "max_height",
+        "watermark", "watermark_type", "watermark_text", "watermark_image",
+        "watermark_position", "watermark_opacity", "watermark_scale",
+        "watermark_font",
     ]
 
     response = client.put(
@@ -389,3 +461,138 @@ def test_local_hooks_are_marked_as_local(app, client):
         for entry in client.get("/api/v2/hooks").get_json()["data"]["items"]
     }
     assert items["up2local"]["family"] == "local"
+
+
+def test_file_node_is_cleaned_for_the_front_end(app, client, tmp_path):
+    signin(client)
+    install_hook(app, tmp_path, "echo", ECHO_HOOK)
+
+    body = client.get("/api/v2/hooks/slots/upload.after").get_json()
+
+    blocks = body["data"]["blocks"]
+    assert [block["hook"] for block in blocks] == ["echo"]
+    node = blocks[0]["nodes"][0]
+    assert node["type"] == "file"
+    assert node["key"] == "folder"
+    assert node["multiple"] is True
+    assert node["directory"] is True
+    assert node["accept"] == "image/*"
+    assert node["max_files"] == 5
+    assert node["max_bytes"] == 1024
+
+
+def test_action_receives_multipart_files(app, client, tmp_path):
+    csrf = signin(client)
+    install_hook(app, tmp_path, "echo", ECHO_HOOK)
+
+    response = client.post(
+        "/api/v2/hooks/echo/actions/upload",
+        data={
+            "values": '{"page": 3}',
+            "row": "null",
+            "files.folder": [
+                (io.BytesIO(b"a"), "a.png"),
+                (io.BytesIO(b"bb"), "b.png"),
+            ],
+        },
+        headers={"X-CSRF-Token": csrf},
+        content_type="multipart/form-data",
+    )
+
+    assert response.status_code == 200, response.get_json()
+    data = response.get_json()["data"]
+    assert data["code"] == 0
+    assert data["message"] == "page=3 files=a.png,b.png"
+
+
+def test_action_still_accepts_json_without_files(app, client, tmp_path):
+    csrf = signin(client)
+    install_hook(app, tmp_path, "echo", ECHO_HOOK)
+
+    response = client.post(
+        "/api/v2/hooks/echo/actions/upload",
+        json={"values": {"page": 1}},
+        headers={"X-CSRF-Token": csrf},
+    )
+
+    assert response.get_json()["data"]["message"] == "page=1 files="
+
+
+def test_multipart_action_respects_admin_scope(app, client, tmp_path):
+    csrf = signin(client)
+    install_hook(app, tmp_path, "admin_echo", ECHO_HOOK.replace('"scope": "user"', '"scope": "admin"'))
+
+    response = client.post(
+        "/api/v2/hooks/admin_echo/actions/upload",
+        data={"files.folder": [(io.BytesIO(b"a"), "a.png")]},
+        headers={"X-CSRF-Token": csrf},
+        content_type="multipart/form-data",
+    )
+
+    assert response.status_code == 403
+
+
+DROP_HOOK = """
+__version__ = "0.0.1"
+__author__ = "tester <t@example.com>"
+__description__ = "drop picked files into images"
+__catalog__ = ""
+__state__ = "disabled"
+
+from sapic.libs.auth import current_user
+from sapic.libs.images import check_upload_limits, check_upload_quota, create_image
+
+
+def hook_manifest():
+    return {
+        "title": "Drop",
+        "actions": [
+            {"name": "drop", "label": "Drop", "scope": "user", "with_form": True},
+        ],
+    }
+
+
+def action_drop(files=None, values=None, context=None, payload=None, **kwargs):
+    owner = current_user()
+    stored = 0
+    for item in (files or {}).get("folder") or []:
+        stream = item.stream.read()
+        check_upload_limits(item.filename, len(stream))
+        check_upload_quota(owner, len(stream))
+        create_image(
+            owner=owner,
+            filename=item.filename,
+            stream=stream,
+            mime=item.mimetype,
+        )
+        stored += 1
+    return {"code": 0, "message": "stored %d" % stored}
+"""
+
+PNG_1X1 = base64.b64decode(
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGA"
+    "hKmMIQAAAABJRU5ErkJggg=="
+)
+
+
+def test_file_bytes_can_reach_create_image(app, client, tmp_path):
+    """A hook can hand the picked bytes straight to the host upload service."""
+    csrf = signin(client)
+    install_hook(app, tmp_path, "drop", DROP_HOOK)
+
+    response = client.post(
+        "/api/v2/hooks/drop/actions/drop",
+        data={
+            "files.folder": [
+                (io.BytesIO(PNG_1X1), "a.png"),
+                (io.BytesIO(PNG_1X1), "b.png"),
+            ]
+        },
+        headers={"X-CSRF-Token": csrf},
+        content_type="multipart/form-data",
+    )
+
+    assert response.status_code == 200, response.get_json()
+    assert response.get_json()["data"]["message"] == "stored 2"
+    with app.app_context():
+        assert Image.select().count() == 2

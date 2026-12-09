@@ -172,7 +172,7 @@ curl -X POST "https://your.site/api/v2/upload" \
 | 上传 | `/upload` | `file` 或 `url` 二选一，成功 201 返回 `{image}` |
 | 图片 | `/images*`、`/plaza` | 个人图库的查询与维护；广场是匿名曝光渠道 |
 | 相册 | `/albums*` | 相册与共享授权（成员、权限、有效期） |
-| 存储 | `/backends`（admin） | 系统存储后端；上传目标由 `upload_backend_id` 单选 |
+| 存储 | `/backends`（admin） | 系统存储后端；上传目标由 `upload_backend_id` 单选。`visibility` 省略时按驱动支持的方式取默认值，驱动不支持的那种直接 400 |
 | 运维 | `/settings*`、`/users`、`/review*`、`/scheduler*`（后三个 admin） | 站点设置、版本检测、用户与注册审核、内容审核队列、定时任务状态与手动执行 |
 | 图片 | `/raw/<sha>` | 唯一图片输出端点（根路径，不在 `/api/v2` 下） |
 | 文档 | `/docs`（Swagger 页面）、`/openapi.json`（OpenAPI 源） | 即 `GET /api/v2/docs` 与 `GET /api/v2/openapi.json`，见文首「在线文档」 |
@@ -199,7 +199,8 @@ curl -X POST "https://your.site/api/v2/upload" \
   - `raw-proxy`（完全代理）：**所有**图片（含公开图）都是 `/raw/<sha>`，字节全部由 sapic
     转发，不向浏览器下发存储地址。只有这个形态能让防盗链、IP 访问控制与限速覆盖每次读取。
   存储后端 `visibility=private`（私有读桶）时直链永不对外，所有访问都经 `/raw/<sha>` 由驱动
-  签发临时读地址后转发。
+  签发临时读地址后转发。驱动声明了 `__visibility__ = "private"`（如 WebDAV，只有协议端点、
+  没有直链）时后端只能是 `private`，`direct` 模式下也一律回落 `/raw/<sha>`。
 - 列表页的 `thumb` 在 `raw-proxy` / `raw-jump` 模式下是 `/raw/<sha>?thumb=1`，由 `/raw` 在源地址上
   追加后端的图片处理后缀再代理或 302；`direct` 模式则直接是「直链 + 后缀」。
 - 三种模式都先做用户鉴权：`/raw` 用 `can_view` 判定，私有图只认所有者/管理员（或被共享者），

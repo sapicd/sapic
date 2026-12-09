@@ -1017,6 +1017,18 @@ a {
   gap: 12px;
 }
 
+/*: 上传页没有卡片容器，钩子面板会直接压在首页底图上，标题与说明文字被背景
+    吃掉；这里单独给它一层白底卡片，和上传区其它面板保持同一套玻璃质感。 */
+.upload-hook {
+  margin-top: 16px;
+  padding: 14px 16px 18px;
+  border-radius: var(--app-radius);
+  background: var(--app-surface-strong);
+  border: 1px solid var(--app-glass-edge);
+  backdrop-filter: var(--app-blur);
+  box-shadow: var(--app-shadow-sm);
+}
+
 .hook-block__title {
   margin: 0 0 10px;
   font-size: 14px;
@@ -1195,6 +1207,65 @@ a {
   margin-bottom: 8px;
 }
 
+/*: 左下角悬浮块（「随时可看」的入口，如站点外挂的赞助）：
+    收起时只剩一条竖排文字贴左边缘，hover 或聚焦向右展开面板。
+    容器 fixed 脱离页脚文档流；pointer-events 只给子元素，别挡住页面点击。 */
+.node-dock {
+  position: fixed;
+  left: 0;
+  bottom: 120px;
+  z-index: 1600;
+  display: flex;
+  align-items: flex-end;
+  pointer-events: none;
+}
+
+.node-dock__handle {
+  pointer-events: auto;
+  writing-mode: vertical-rl;
+  letter-spacing: 3px;
+  padding: 12px 7px;
+  font-size: 13px;
+  line-height: 1.2;
+  color: #fff;
+  background: var(--el-color-primary);
+  border-radius: 0 8px 8px 0;
+  box-shadow: 0 6px 18px rgba(16, 24, 40, 0.18);
+  cursor: pointer;
+  user-select: none;
+}
+
+.node-dock__handle:focus-visible {
+  outline: 2px solid var(--el-color-primary-light-3);
+  outline-offset: 2px;
+}
+
+.node-dock__panel {
+  pointer-events: auto;
+  position: absolute;
+  left: 100%;
+  bottom: 0;
+  width: 220px;
+  max-height: 60vh;
+  overflow: auto;
+  padding: 12px;
+  border-radius: 12px;
+  background: #fff;
+  border: 1px solid var(--el-border-color-light);
+  box-shadow: 0 10px 30px rgba(16, 24, 40, 0.18);
+  opacity: 0;
+  visibility: hidden;
+  transform: translateX(-6px);
+  transition: opacity 0.18s ease, transform 0.18s ease, visibility 0.18s;
+}
+
+.node-dock:hover .node-dock__panel,
+.node-dock:focus-within .node-dock__panel {
+  opacity: 1;
+  visibility: visible;
+  transform: none;
+}
+
 .node-group__title {
   font-size: 13px;
   color: var(--el-text-color-secondary);
@@ -1223,6 +1294,28 @@ a {
   display: block;
   margin-bottom: 12px;
   border-radius: 8px;
+}
+
+/*: 图片的可点击外壳（``href`` 存在时是 ``<a>``）：宽度跟内容走，别撑满容器。 */
+.node-image-wrap {
+  display: inline-block;
+  max-width: 100%;
+}
+
+/*: 只给了 height 的图片（徽章、图标之类）宽度按原图比例走：
+   el-image 内部的 img 是 ``width: 100%``，块级容器会把 20px 高的徽章
+   拉成一整行的巨幅。宽度交给内容，容器只做行内对齐。 */
+.node-image.is-auto {
+  display: inline-block;
+  width: auto;
+  max-width: 100%;
+  margin-bottom: 0;
+  vertical-align: middle;
+}
+
+.node-image.is-auto .el-image__inner {
+  width: auto;
+  height: 100%;
 }
 
 .node-code {
@@ -1321,6 +1414,40 @@ a {
 .node-field .el-textarea.is-mono .el-textarea__inner {
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   font-size: 12px;
+}
+
+/*: file 节点：原生 input 隐藏，用按钮触发，右侧显示已选数量与总大小。 */
+.node-field__file {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.node-field__file-input {
+  display: none;
+}
+
+.node-field__file-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.node-field__file-summary {
+  font-size: 12px;
+  color: var(--el-text-color-secondary);
+  overflow-wrap: anywhere;
+}
+
+/*: 可点击预览的图片给个放大镜光标，暗示「点开能看大图」。 */
+.node-image.is-previewable {
+  cursor: zoom-in;
+}
+
+/*: 带 preview_src 的文案同理：点击弹的是图片而不是跳转。 */
+.node-link.is-previewable {
+  cursor: zoom-in;
 }
 
 /* ============================================================

@@ -13,6 +13,7 @@ __state__ = "enabled"          # initial state; "disabled" means off by default
 ```
 
 `__hookname__`、`__appversion__` 也可选，会原样出现在 `GET /api/v2/hooks` 的元数据里。
+存储驱动还可以声明 `__visibility__`（能服务哪些访问方式），见[存储驱动](storage.md#驱动声明访问方式)。
 
 `__catalog__` 决定**扩展类型**，只有五个值有专门契约：`auth`（登录 Provider）、`upload`（存储驱动）、
 `processor`（字节流后处理）、`moderator`（内容审核，见[内容审核](moderator.md)）、`mail`（邮件通道）；
@@ -77,19 +78,33 @@ __state__ = "enabled"          # initial state; "disabled" means off by default
 所有类型与键都在 `libs/ui.py` 里白名单化：
 
 - **结构**：`fieldset`、`group`、`row`（`gap`）、`col`（`span`）、`tabs`、`collapse`、
-  `list`（`empty`）、`list_item`（`title`、`description`、`row_actions`）
-- **展示**：`text`（`muted`）、`alert` / `badge`（`level`）、`image`（`src`、`alt`、`fit`）、
-  `code`、`divider`（`label`）
+  `list`（`empty`）、`list_item`（`title`、`description`、`row_actions`）、`dock`
+  （`text`、`icon`、`children`）。`dock` 是**贴边悬浮块**：收起时只在屏幕左边缘留一行竖排
+  文字，hover 或聚焦后向右展开 `children`，位置由前端固定，钩子只填内容——适合「随时可看
+  但不该占版面」的入口，比如赞助收款码。它自带 `position: fixed`，放在 `nav` 插槽里也不会
+  跟着页脚流走
+- **展示**：`text`（`muted`）、`alert` / `badge`（`level`）、`image`（`src`、`alt`、`fit`、
+  `preview`、`width`、`height`、`href`）、`code`、`divider`（`label`）。`preview: true` 让图片
+  可点击，在弹层里按原图放大查看（Element Plus 的图片预览），适合收款码、二维码这类小图；
+  `href` 则让图片整块可点外跳（新窗口），两者不要同时用
 - **表单**：`input`、`number`、`password`、`textarea`、`switch`、`select`、`radio`
   （键与 `config_schema` 基本一致）
+- **文件**：`file`（`key`、`multiple`、`directory`、`accept`、`max_files`、`max_bytes`）。
+  `directory: true` 时打开的是目录选择（`webkitdirectory`），浏览器会列出目录下所有文件，
+  由 `accept` 在页面内过滤；动作改为 `multipart/form-data` 提交，见下文「文件上传」
 - **交互**：`button`（`action`、`with_form`、`confirm`、`refresh`、`variant`、`size`）、
-  `link`（`href`、`target`）、`dropdown` / `dropdown_item`
+  `link`（`href`、`target`、`preview_src`）、`dropdown` / `dropdown_item`
 
 约定与限制：
 
 - 每个节点都可带 `when: {field, op, value}`，按当前表单值决定是否渲染（`eq` / `ne` 等）。
 - 文案里的 `{key}` 会用 `context` 的值替换，用于显示 `{username}` 之类的信息。
 - `href` 只接受站内路径或 `http(s)` 协议，`//evil.com` 会被丢弃。
+- `link` 可以带 `preview_src`（图片地址）：文案本身变成触发点，点击在宿主光箱里看
+  原图，页面里不铺这张图——适合收款码这类「需要看但不该占版面」的图。此时 `href`
+  可以省略（点击不跳转）；同时给了 `href` 也只弹图。`preview_src` 与 `href` 走同一套
+  地址校验，两个都不可用时整个节点被丢弃。
+- `target` 取 `blank`（新窗口）或 `self`（当前页，缺省），其它值一律按 `self` 处理。
 - `action` 必须是清单里声明过的名字，否则按钮不生效。
 - 图标写 `builtin:xxx` 或 `brand:xxx`。前端是一张**固定映射表**
   （`web/src/components/hook/icons.js`），当前可用的 `builtin` 只有：`plug`、`external`、`link`、
@@ -141,6 +156,36 @@ __state__ = "enabled"          # initial state; "disabled" means off by default
 - 驱动 / processor / provider 的返回值同样是 `code: int` + `message`；沿用了老字段 `msg` 的
   第三方驱动仍能工作（核心按 `message or msg` 读取），但新代码不要再用，见[存储驱动](storage.md)。
 
+## 文件上传（`file` 节点）
+
+声明了 `file` 节点的钩子，动作请求会从 JSON 变成 `multipart/form-data`：
+
+| 部分 | 内容 |
+| --- | --- |
+| `values` | 表单里其它字段的 JSON（`file` 节点的值不在其中） |
+| `row` | 行操作的 `row`，JSON |
+| `files.<key>` | 该 `file` 节点选中的文件，多选时同名重复出现 |
+
+钩子的签名多一个 `files` 参数，值是 `{key: [FileStorage, ...]}`：
+
+```python
+def action_import(values=None, files=None, context=None, payload=None):
+    for item in files.get("folder", []):
+        name, size, mime = item.filename, item.content_length, item.mimetype
+        # 复用 check_upload_limits / check_upload_quota / create_image
+```
+
+约束：
+
+- 单次请求的**总字节**仍受进程级 `sapic_maxupload`（`MAX_CONTENT_LENGTH`，默认 25MB）限制；
+  前端还会按节点里的 `max_files` / `max_bytes` 提前截断并提示，钩子必须自己再校验一次。
+- 文件只在动作里出现，而且按钮必须带 `with_form: true`（不带表单的动作拿不到文件）；
+  插槽是 GET、数据集只读，都不接收字节。
+- 钩子要自己复用站点策略（`uploads_enabled`、`check_upload_limits`、`check_upload_quota`、
+  禁用账号），核心不替它做。
+- 表单里的 `context` 会被忽略（始终按钩子配置在服务端重建），别指望用请求体伪造。
+- 不做流式与断点续传：一次动作就是一次请求；目录很大时由钩子按 `max_files` 提示用户分批。
+
 ## 相关接口
 
 | 方法 | 路径 | 权限 | 说明 |
@@ -150,7 +195,7 @@ __state__ = "enabled"          # initial state; "disabled" means off by default
 | POST | `/api/v2/hooks/reload` | admin | 立即重载 |
 | PATCH | `/api/v2/hooks/<name>` | admin | `{enabled: bool}`，持久化到 `hooks_state` |
 | GET | `/api/v2/hooks/slots/<slot>` | 匿名 | 渲染插槽，`?context=` 传 JSON |
-| POST | `/api/v2/hooks/<name>/actions/<action>` | 登录 | 触发动作（`admin` scope 需管理员） |
+| POST | `/api/v2/hooks/<name>/actions/<action>` | 登录 | 触发动作（JSON 或 `file` 节点的 multipart；`admin` scope 需管理员） |
 | GET | `/api/v2/hooks/<name>/data/<source>` | admin | 读数据集 |
 | GET/PUT | `/api/v2/hooks/config[/<name>]` | admin | 读写钩子配置 |
 | POST | `/api/v2/hooks/import` | admin | 登记模块名（第三方钩子入口） |

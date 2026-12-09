@@ -41,6 +41,8 @@ const moveTarget = ref(null)
 const importDialog = ref(false)
 const importText = ref('')
 const importAlbum = ref(null)
+//: 默认沿用旧行为（只登记外链），勾选后才下载到本站存储。
+const importStore = ref(false)
 const importing = ref(false)
 
 //: 瀑布流专用：图片墙容器用于页面级全屏，大图浏览用 Element Plus 的 ImageViewer。
@@ -627,6 +629,7 @@ async function batchRemove() {
 function openImport() {
   importText.value = ''
   importAlbum.value = null
+  importStore.value = false
   importDialog.value = true
 }
 
@@ -646,7 +649,11 @@ async function runImport() {
   importing.value = true
   try {
     const data = await api.post('/images/import', {
-      json: { items: links, album_id: importAlbum.value || undefined },
+      json: {
+        items: links,
+        album_id: importAlbum.value || undefined,
+        store: importStore.value || undefined,
+      },
     })
     const imported = data?.imported?.length || 0
     const failed = data?.failed || []
@@ -1107,6 +1114,12 @@ onBeforeUnmount(() => {
             placeholder="https://example.com/a.png"
           />
         </el-form-item>
+        <el-form-item :label="t('images.importModeLabel')">
+          <el-radio-group v-model="importStore">
+            <el-radio :value="false">{{ t('images.importModeLink') }}</el-radio>
+            <el-radio :value="true">{{ t('images.importModeDownload') }}</el-radio>
+          </el-radio-group>
+        </el-form-item>
         <el-form-item :label="t('images.importAlbumLabel')">
           <el-select
             v-model="importAlbum"
@@ -1124,7 +1137,7 @@ onBeforeUnmount(() => {
         </el-form-item>
       </el-form>
       <p class="hint">
-        {{ t('images.importHint') }}
+        {{ t(importStore ? 'images.importStoreHint' : 'images.importHint') }}
       </p>
       <template #footer>
         <el-button @click="importDialog = false">{{ t('common.cancel') }}</el-button>

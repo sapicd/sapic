@@ -1,6 +1,7 @@
 # -*- coding: utf-8 -*-
 """External link import and batch image operations."""
 
+import base64
 import email
 import io
 import ipaddress
@@ -8,9 +9,11 @@ import socket
 
 import pytest
 
+from sapic.basis.errors import ApiError, ErrorCode
 from sapic.libs import images
 from sapic.libs.settings import set_setting
 from sapic.models import Image
+from sapic.views import images as images_view
 from sapic.views import public
 
 LINK = "https://cdn.example.com/pics/photo.png"
@@ -311,3 +314,70 @@ def test_batch_validates_the_request(client):
 def test_batch_requires_login(client):
     response = client.post("/api/v2/images/batch/delete", json={"shas": ["sha1.1.1"]})
     assert response.status_code == 401
+
+PNG_1X1 = base64.b64decode(
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGA"
+    "hKmMIQAAAABJRU5ErkJggg=="
+)
+
+
+def import_store(client, csrf, items):
+    return client.post(
+        "/api/v2/images/import",
+        json={"items": items, "store": True},
+        headers={"X-CSRF-Token": csrf},
+    )
+
+
+def test_import_can_download_and_store_the_bytes(app, client, monkeypatch):
+    """``store`` 模式把外链下载成本站对象：不再是 external，占存储与配额。"""
+    csrf = register_and_login(client)
+    calls = []
+
+    def fake_download(url, max_bytes, timeout=10, allow_proxy=False):
+        calls.append((url, max_bytes, allow_proxy))
+        return PNG_1X1, "photo.png", "image/png"
+
+    monkeypatch.setattr(images_view, "download_image", fake_download)
+
+    response = import_store(client, csrf, [LINK])
+
+    assert response.status_code == 200, response.get_json()
+    body = response.get_json()["data"]
+    assert body["failed"] == []
+    image = body["imported"][0]
+    assert image["external"] is False
+    assert image["filename"] == "photo.png"
+    assert calls and calls[0][0] == LINK
+    with app.app_context():
+        row = Image.get(Image.sha == image["sha"])
+        assert row.backend_id is not None
+        assert row.source_url is None
+        assert row.size == len(PNG_1X1)
+
+
+def test_import_download_mode_is_capped(app, client):
+    csrf = register_and_login(client)
+    links = ["https://cdn.example.com/pics/%d.png" % index for index in range(11)]
+
+    response = import_store(client, csrf, links)
+
+    assert response.status_code == 400
+    assert "at most 10 links" in response.get_json()["message"]
+
+
+def test_import_download_reports_per_link_failure(app, client, monkeypatch):
+    csrf = register_and_login(client)
+    bad = "https://cdn.example.com/pics/bad.png"
+
+    def fake_download(url, max_bytes, timeout=10, allow_proxy=False):
+        if url == bad:
+            raise ApiError("file type is not allowed", ErrorCode.PARAM_ERROR)
+        return PNG_1X1, "photo.png", "image/png"
+
+    monkeypatch.setattr(images_view, "download_image", fake_download)
+
+    body = import_store(client, csrf, [bad, LINK]).get_json()["data"]
+
+    assert len(body["imported"]) == 1
+    assert body["failed"] == [{"url": bad, "message": "file type is not allowed"}]

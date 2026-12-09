@@ -707,11 +707,12 @@ OPERATIONS: dict[str, dict] = {
         "errors": {403: "不是所有者", 404: "图片不存在"},
     },
     "images.import_external": {
-        "summary": "登记外链图片",
+        "summary": "导入图片链接",
         "tag": "图片",
         "auth": "login",
         "description": (
-            "只登记地址、不下载字节；单请求最多 50 条。只接受 https 的公网域名，"
+            "默认只登记地址、不下载字节；`store=true` 时改为下载到本站存储（占配额，"
+            "单请求最多 10 条，逐条下载）。两种模式都只接受 https 的公网域名，"
             "地址字面量、带凭据的链接与解析到内网的域名会被逐条拒绝（列在 `failed` 里）。"
         ),
         "body": _json_body(
@@ -720,6 +721,10 @@ OPERATIONS: dict[str, dict] = {
                     "type": "array",
                     "description": "字符串数组，或 `{url, filename, title}` 对象数组",
                     "items": {"type": "object"},
+                },
+                "store": {
+                    "type": "boolean",
+                    "description": "为真时下载到本站存储，默认只登记外链",
                 },
                 "album_id": _INT,
             },
@@ -964,11 +969,16 @@ TRANSLATIONS_EN: dict[str, str] = {
         "Only your own images and albums shared with you; admins must pass `scope=all` to see "
         "every public image."
     ),
-    "只登记地址、不下载字节；单请求最多 50 条。只接受 https 的公网域名，地址字面量、"
-    "带凭据的链接与解析到内网的域名会被逐条拒绝（列在 `failed` 里）。": (
-        "Registers URLs only, nothing is downloaded; at most 50 per request. Only public https "
-        "domains are accepted — IP literals, links with credentials and hostnames resolving to a "
-        "private network are rejected item by item and listed under `failed`."
+    "默认只登记地址、不下载字节；`store=true` 时改为下载到本站存储（占配额，"
+    "单请求最多 10 条，逐条下载）。两种模式都只接受 https 的公网域名，"
+    "地址字面量、带凭据的链接与解析到内网的域名会被逐条拒绝（列在 `failed` 里）。": (
+        "Registers URLs only by default; with `store=true` the bytes are downloaded into this "
+        "site (quota applies, at most 10 per request). Both modes accept public https domains "
+        "only — IP literals, links with credentials and hostnames resolving to a private network "
+        "are rejected item by item and listed under `failed`."
+    ),
+    "为真时下载到本站存储，默认只登记外链": (
+        "Download into this site; links are registered without downloading by default"
     ),
     "可用的第三方登录": "Available third-party logins",
     "名下还有图片": "Images still exist",
@@ -1054,7 +1064,7 @@ TRANSLATIONS_EN: dict[str, str] = {
     "用户名或密码错误": "Wrong username or password",
     "申请 admin scope 但不是管理员": "Requested the admin scope without being an admin",
     "登录": "Log in",
-    "登记外链图片": "Register external images",
+    "导入图片链接": "Import image links",
     "目标相册（需写权限）": "Target album (write permission required)",
     "相册": "Albums",
     "相册 ID": "Album ID",

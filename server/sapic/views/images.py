@@ -5,6 +5,7 @@ from __future__ import annotations
 
 from flask import Blueprint, g, request
 
+from ..basis.common import as_bool
 from ..basis.db import db
 from ..basis.errors import ApiError, ErrorCode
 from ..libs.albums import can_view_album, can_write
@@ -12,13 +13,20 @@ from ..libs.auth import SCOPE_UPLOAD, current_user, login_required, require_scop
 from ..libs.images import (
     album_serializer,
     can_view,
+    check_upload_limits,
+    check_upload_quota,
     create_external_image,
+    create_image,
     delete_image,
+    download_image,
+    fetch_limit_mb,
+    fetch_proxy_allowed,
     normalize_tags,
     resolve_expire_at,
     serialize_image,
     tag_condition,
     uploads_enabled,
+    validate_external_url,
     visible_query,
 )
 from ..libs.storage import backend_row, replica_link
@@ -33,6 +41,8 @@ bp = Blueprint("images", __name__)
 #: Caps for the batch endpoints; a browser grid cannot realistically exceed them.
 MAX_BATCH = 100
 MAX_IMPORT = 50
+#: 「下载入库」模式要逐条抓取，条数多了会逼近 gunicorn 的 60 秒超时。
+MAX_STORE_LINKS = 10
 
 #: Listing scopes: the personal library by default, the whole instance for admins.
 SCOPES = ("mine", "all")
@@ -158,10 +168,37 @@ def _target_album(raw) -> Album:
     return album
 
 
+def _download_and_store(owner, url: str, title: str, album: Album | None) -> Image:
+    """Fetch one link and store it exactly like a normal upload.
+
+    The bytes become an owned object, so every site policy applies again: the
+    https/public-host gate, the type and size whitelist, the per-account quota,
+    EXIF stripping, stream processors and the configured storage backend.
+    """
+    url = validate_external_url(url)
+    stream, filename, mime = download_image(
+        url,
+        fetch_limit_mb() * 1024 * 1024,
+        allow_proxy=fetch_proxy_allowed(owner),
+    )
+    if not stream:
+        raise ApiError("empty file", ErrorCode.PARAM_ERROR)
+    check_upload_limits(filename, len(stream))
+    check_upload_quota(owner, len(stream))
+    return create_image(
+        owner=owner,
+        filename=filename,
+        stream=stream,
+        mime=mime,
+        album=album,
+        title=title or "",
+    )
+
+
 @bp.post("/images/import")
 @login_required
 def import_external():
-    """Register external links without downloading them."""
+    """Register external links, or download them when ``store`` is set."""
     #: 登记外链也是「新增图片」，站点冻结期间同样要关掉，否则绕过 upload_enabled。
     if not uploads_enabled():
         raise ApiError("upload is disabled", ErrorCode.FORBIDDEN, 403)
@@ -179,6 +216,13 @@ def import_external():
         raise ApiError(
             "at most %d links per request" % MAX_IMPORT, ErrorCode.PARAM_ERROR
         )
+    #: ``store`` 为真时把字节下载到本站（占配额、走站点限制）；默认只登记外链。
+    store = as_bool(data.get("store"))
+    if store and len(raw) > MAX_STORE_LINKS:
+        raise ApiError(
+            "at most %d links can be downloaded per request" % MAX_STORE_LINKS,
+            ErrorCode.PARAM_ERROR,
+        )
 
     album = _target_album(data["album_id"]) if data.get("album_id") else None
 
@@ -191,10 +235,15 @@ def import_external():
             title = item.get("title") or ""
         else:
             url, filename, title = item, "", ""
+        if not isinstance(url, str):
+            url = str(url or "")
         try:
-            image = create_external_image(g.user, url, filename, title, album)
+            if store:
+                image = _download_and_store(g.user, url, title, album)
+            else:
+                image = create_external_image(g.user, url, filename, title, album)
         except ApiError as exc:
-            failed.append({"url": str(url or ""), "message": exc.message})
+            failed.append({"url": url, "message": exc.message})
             continue
         imported.append(serialize_image(image, image.album))
     return ok({"imported": imported, "failed": failed})

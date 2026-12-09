@@ -64,6 +64,30 @@ def upimg_save(filename, stream, upload_path="", backend=None, **kwargs):
     return {"code": 0, "path": filename, "size": 1}
 '''
 
+PRIVATE_ONLY = '''
+__version__ = "0.1.0"
+__author__ = "tester"
+__catalog__ = "upload"
+__visibility__ = "private"
+
+
+def hook_manifest():
+    return {"title": "Protocol only", "catalog": "upload"}
+
+
+def upimg_save(filename, stream, upload_path="", backend=None, **kwargs):
+    return {"code": 0, "path": "%s/%s" % (upload_path, filename), "size": 1}
+
+
+def upimg_delete(sha, upload_path, filename, basedir, save_result, backend=None, **kwargs):
+    return {"code": 0}
+
+
+def upimg_url(save_result, filename="", backend=None, expires=300, **kwargs):
+    key = (save_result or {}).get("path") or ""
+    return {"code": 0, "url": "https://dav.internal/%s" % key, "headers": {}}
+'''
+
 
 class FakeRemote:
     """Minimal stand-in for the ``urllib`` response used when relaying."""
@@ -167,6 +191,7 @@ def test_new_backends_are_public_by_default(app, client):
     #: 默认沿用「公开直链」，私有桶要显式选择。
     assert item["visibility"] == "public"
     assert item["private_readable"] is True
+    assert item["public_readable"] is True
 
 
 def test_driver_without_a_read_contract_cannot_be_private(app, client):
@@ -181,6 +206,33 @@ def test_driver_without_a_read_contract_cannot_be_private(app, client):
         assert allowed.status_code == 201, allowed.get_json()
     finally:
         uninstall(app, "write_only")
+
+
+def test_private_only_driver_cannot_be_public(app, client):
+    csrf = login_admin(app, client)
+    install(app, "dav_only", PRIVATE_ONLY)
+    try:
+        refused = add_backend(client, csrf, "dav_only", "public")
+        assert refused.status_code == 400
+        assert "public access" in refused.get_json()["message"]
+
+        listing = client.get("/api/v2/backends").get_json()["data"]
+        entry = next(
+            item for item in listing["drivers"] if item["name"] == "dav_only"
+        )
+        #: 前端据此置灰「公开」选项。
+        assert entry["public_readable"] is False
+        assert entry["private_readable"] is True
+
+        #: 省略访问方式时按驱动能服务的方式起步：只有 /raw 可读的存储是 private。
+        response = add_backend(client, csrf, "dav_only", None, name="dav")
+        assert response.status_code == 201, response.get_json()
+        item = next(
+            row for row in response.get_json()["data"]["items"] if row["name"] == "dav"
+        )
+        assert item["visibility"] == "private"
+    finally:
+        uninstall(app, "dav_only")
 
 
 def test_private_backend_relays_a_signed_read(app, client, driver, monkeypatch):

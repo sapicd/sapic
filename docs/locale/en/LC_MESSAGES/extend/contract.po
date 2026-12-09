@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: sapic 2.0.0\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-11-22 17:40+0800\n"
+"POT-Creation-Date: 2026-12-09 23:45+0800\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language: en\n"
@@ -33,12 +33,16 @@ msgid "模块元数据"
 msgstr "Module metadata"
 
 #: ../../extend/contract.md:15
-msgid "`__hookname__`、`__appversion__` 也可选，会原样出现在 `GET /api/v2/hooks` 的元数据里。"
+msgid ""
+"`__hookname__`、`__appversion__` 也可选，会原样出现在 `GET /api/v2/hooks` 的元数据里。 "
+"存储驱动还可以声明 `__visibility__`（能服务哪些访问方式），见[存储驱动](storage.md#驱动声明访问方式)。"
 msgstr ""
-"`__hookname__` and `__appversion__` are optional too; they appear "
-"verbatim in the metadata from `GET /api/v2/hooks`."
+"`__hookname__` and `__appversion__` are optional too; they appear verbatim "
+"in the metadata from `GET /api/v2/hooks`. Storage drivers can also declare "
+"`__visibility__` (which access modes they serve), see [storage "
+"driver](storage.md#driver-declared-access-modes)."
 
-#: ../../extend/contract.md:17
+#: ../../extend/contract.md:18
 msgid ""
 "`__catalog__` 决定**扩展类型**，只有五个值有专门契约：`auth`（登录 Provider）、`upload`（存储驱动）、 "
 "`processor`（字节流后处理）、`moderator`（内容审核，见[内容审核](moderator.md)）、`mail`（邮件通道）；"
@@ -54,11 +58,11 @@ msgstr ""
 "functions the module actually exports, `warnings` lists the missing "
 "function names."
 
-#: ../../extend/contract.md:22
+#: ../../extend/contract.md:23
 msgid "清单：`hook_manifest()`"
 msgstr "Manifest: `hook_manifest()`"
 
-#: ../../extend/contract.md:24
+#: ../../extend/contract.md:25
 msgid "一个可调用对象，返回如下字典（全部可选，核心会补齐默认值并清洗）："
 msgstr ""
 "A callable returning the dict below (everything is optional; the core "
@@ -165,7 +169,7 @@ msgstr ""
 "Bundled vocabulary, see Localisation below; lets a third-party hook be "
 "translated without relying on the site catalogue"
 
-#: ../../extend/contract.md:37
+#: ../../extend/contract.md:38
 msgid ""
 "核心会额外输出 "
 "`kind`、`warnings`、`enabled`、`family`、`version`、`author`、`ui_version`。"
@@ -173,7 +177,7 @@ msgstr ""
 "The core additionally emits `kind`, `warnings`, `enabled`, `family`, "
 "`version`, `author` and `ui_version`."
 
-#: ../../extend/contract.md:39
+#: ../../extend/contract.md:40
 msgid "`config_schema` 字段"
 msgstr "`config_schema` fields"
 
@@ -258,13 +262,13 @@ msgstr "`multiple`"
 msgid "`select` 是否多选"
 msgstr "Whether `select` is multiple"
 
-#: ../../extend/contract.md:53
+#: ../../extend/contract.md:54
 msgid "只有清单声明的键才能写库，未知键一律 400。"
 msgstr ""
 "Only keys declared in the manifest can be stored; unknown keys always "
 "return 400."
 
-#: ../../extend/contract.md:55
+#: ../../extend/contract.md:56
 msgid "函数命名规则"
 msgstr "Function naming rules"
 
@@ -319,7 +323,7 @@ msgstr "`data_items(query, context)`"
 msgid "`query` 是查询串字典"
 msgstr "`query` is the query-string dict"
 
-#: ../../extend/contract.md:63
+#: ../../extend/contract.md:64
 msgid ""
 "点号会被换成下划线：插槽 `admin.hook_setting` → `slot_admin_hook_setting`。 "
 "函数签名只写需要的参数即可（核心按签名过滤关键字参数），`**kwargs` 会收到全部。"
@@ -329,11 +333,11 @@ msgstr ""
 "signature (the core filters keyword arguments by signature); `**kwargs` "
 "receives everything."
 
-#: ../../extend/contract.md:66
+#: ../../extend/contract.md:67
 msgid "插槽白名单"
 msgstr "Slot allowlist"
 
-#: ../../extend/contract.md:68
+#: ../../extend/contract.md:69
 msgid ""
 "`nav`、`login.after_form`、`profile`、`user.setting`、`admin.site_setting`、 "
 "`admin.hook_setting`、`image.detail`、`upload.after`。"
@@ -342,18 +346,18 @@ msgstr ""
 "`admin.site_setting`, `admin.hook_setting`, `image.detail`, "
 "`upload.after`."
 
-#: ../../extend/contract.md:71
+#: ../../extend/contract.md:72
 msgid "不在白名单里的插槽会被丢弃。以 `admin.` 开头的插槽、`scope: \"admin\"` 的动作与 数据源接口只对管理员开放。"
 msgstr ""
 "Slots outside the allowlist are dropped. Slots starting with `admin.`, "
 "actions with `scope: \"admin\"` and data-source endpoints are only "
 "available to administrators."
 
-#: ../../extend/contract.md:74
+#: ../../extend/contract.md:75
 msgid "界面节点词表"
 msgstr "Interface node vocabulary"
 
-#: ../../extend/contract.md:76
+#: ../../extend/contract.md:77
 #, python-brace-format
 msgid "钩子返回节点树（`{type, ...}` 或它们的列表），前端只有一个递归渲染器， 所有类型与键都在 `libs/ui.py` 里白名单化："
 msgstr ""
@@ -361,24 +365,41 @@ msgstr ""
 "end has a single recursive renderer and every type and key is allowlisted"
 " in `libs/ui.py`:"
 
-#: ../../extend/contract.md:79
+#: ../../extend/contract.md:80
 msgid ""
 "**结构**：`fieldset`、`group`、`row`（`gap`）、`col`（`span`）、`tabs`、`collapse`、 "
-"`list`（`empty`）、`list_item`（`title`、`description`、`row_actions`）"
+"`list`（`empty`）、`list_item`（`title`、`description`、`row_actions`）、`dock` "
+"（`text`、`icon`、`children`）。`dock` 是**贴边悬浮块**：收起时只在屏幕左边缘留一行竖排 文字，hover "
+"或聚焦后向右展开 `children`，位置由前端固定，钩子只填内容——适合「随时可看 但不该占版面」的入口，比如赞助收款码。它自带 "
+"`position: fixed`，放在 `nav` 插槽里也不会 跟着页脚流走"
 msgstr ""
 "**Structure**: `fieldset`, `group`, `row` (`gap`), `col` (`span`), "
 "`tabs`, `collapse`, `list` (`empty`), `list_item` (`title`, "
-"`description`, `row_actions`)"
+"`description`, `row_actions`), `dock` (`text`, `icon`, `children`). "
+"`dock` is an **edge-docked floating block**: collapsed it leaves one "
+"vertical line of text on the left edge of the screen, and expands its "
+"`children` to the right on hover or focus. The position is fixed by "
+"the frontend and the hook only supplies the content - good for entries "
+"that must stay reachable without taking up layout space, such as a "
+"donation QR code. It carries `position: fixed`, so even inside the "
+"`nav` slot it does not scroll away with the footer"
 
-#: ../../extend/contract.md:81
+#: ../../extend/contract.md:86
 msgid ""
 "**展示**：`text`（`muted`）、`alert` / "
-"`badge`（`level`）、`image`（`src`、`alt`、`fit`）、 `code`、`divider`（`label`）"
+"`badge`（`level`）、`image`（`src`、`alt`、`fit`、 "
+"`preview`、`width`、`height`、`href`）、`code`、`divider`（`label`）。`preview: "
+"true` 让图片 可点击，在弹层里按原图放大查看（Element Plus 的图片预览），适合收款码、二维码这类小图； `href` "
+"则让图片整块可点外跳（新窗口），两者不要同时用"
 msgstr ""
 "**Display**: `text` (`muted`), `alert` / `badge` (`level`), `image` "
-"(`src`, `alt`, `fit`), `code`, `divider` (`label`)"
+"(`src`, `alt`, `fit`, `preview`, `width`, `height`, `href`), `code`, "
+"`divider` (`label`). `preview: true` makes the image clickable and "
+"opens it full size in an overlay (Element Plus image preview), which "
+"suits small images such as a donation QR code; `href` instead makes "
+"the whole image link out in a new window. Do not use both at once"
 
-#: ../../extend/contract.md:83
+#: ../../extend/contract.md:90
 msgid ""
 "**表单**：`input`、`number`、`password`、`textarea`、`switch`、`select`、`radio` "
 "（键与 `config_schema` 基本一致）"
@@ -386,46 +407,79 @@ msgstr ""
 "**Forms**: `input`, `number`, `password`, `textarea`, `switch`, `select`,"
 " `radio` (keys basically match `config_schema`)"
 
-#: ../../extend/contract.md:85
+#: ../../extend/contract.md:92
+msgid ""
+"**文件**：`file`（`key`、`multiple`、`directory`、`accept`、`max_files`、`max_bytes`）。"
+" `directory: true` 时打开的是目录选择（`webkitdirectory`），浏览器会列出目录下所有文件， 由 `accept`"
+" 在页面内过滤；动作改为 `multipart/form-data` 提交，见下文「文件上传」"
+msgstr ""
+"**Files**: `file` (`key`, `multiple`, `directory`, `accept`, "
+"`max_files`, `max_bytes`). With `directory: true` the picker is a "
+"directory picker (`webkitdirectory`): the browser lists every file "
+"under the directory and `accept` filters them in the page; the action "
+"then submits `multipart/form-data`, see \"File upload\" below"
+
+#: ../../extend/contract.md:95
 msgid ""
 "**交互**：`button`（`action`、`with_form`、`confirm`、`refresh`、`variant`、`size`）、"
-" `link`（`href`、`target`）、`dropdown` / `dropdown_item`"
+" `link`（`href`、`target`、`preview_src`）、`dropdown` / `dropdown_item`"
 msgstr ""
 "**Interaction**: `button` (`action`, `with_form`, `confirm`, `refresh`, "
-"`variant`, `size`), `link` (`href`, `target`), `dropdown` / "
+"`variant`, `size`), `link` (`href`, `target`, `preview_src`), `dropdown` / "
 "`dropdown_item`"
 
-#: ../../extend/contract.md:88
+#: ../../extend/contract.md:98
 msgid "约定与限制："
 msgstr "Conventions and limits:"
 
-#: ../../extend/contract.md:90
+#: ../../extend/contract.md:100
 #, python-brace-format
 msgid "每个节点都可带 `when: {field, op, value}`，按当前表单值决定是否渲染（`eq` / `ne` 等）。"
 msgstr ""
 "Every node may carry `when: {field, op, value}` to decide whether it "
 "renders from the current form values (`eq` / `ne` and so on)."
 
-#: ../../extend/contract.md:91
+#: ../../extend/contract.md:101
 #, python-brace-format
 msgid "文案里的 `{key}` 会用 `context` 的值替换，用于显示 `{username}` 之类的信息。"
 msgstr ""
 "`{key}` inside text is replaced with the `context` value, for showing "
 "things like `{username}`."
 
-#: ../../extend/contract.md:92
+#: ../../extend/contract.md:102
 msgid "`href` 只接受站内路径或 `http(s)` 协议，`//evil.com` 会被丢弃。"
 msgstr ""
 "`href` only accepts in-site paths or the `http(s)` scheme; `//evil.com` "
 "is dropped."
 
-#: ../../extend/contract.md:93
+#: ../../extend/contract.md:103
+msgid ""
+"`link` 可以带 `preview_src`（图片地址）：文案本身变成触发点，点击在宿主光箱里看 "
+"原图，页面里不铺这张图——适合收款码这类「需要看但不该占版面」的图。此时 `href` 可以省略（点击不跳转）；同时给了 `href` "
+"也只弹图。`preview_src` 与 `href` 走同一套 地址校验，两个都不可用时整个节点被丢弃。"
+msgstr ""
+"`link` may carry `preview_src` (an image URL): the text itself becomes "
+"the trigger, and clicking opens the image in the host lightbox instead "
+"of laying it out on the page - good for images that must be viewable "
+"without taking up space, such as a donation QR code. `href` may then "
+"be omitted (a click does not navigate); even when both are given, "
+"clicking only opens the image. `preview_src` and `href` share the same "
+"address validation, and when neither is usable the whole node is "
+"dropped."
+
+#: ../../extend/contract.md:107
+msgid "`target` 取 `blank`（新窗口）或 `self`（当前页，缺省），其它值一律按 `self` 处理。"
+msgstr ""
+"`target` is `blank` (new window) or `self` (current page, the "
+"default); any other value is treated as `self`."
+
+#: ../../extend/contract.md:108
 msgid "`action` 必须是清单里声明过的名字，否则按钮不生效。"
 msgstr ""
 "`action` must be a name declared in the manifest, otherwise the button "
 "does nothing."
 
-#: ../../extend/contract.md:94
+#: ../../extend/contract.md:109
 msgid ""
 "图标写 `builtin:xxx` 或 `brand:xxx`。前端是一张**固定映射表** "
 "（`web/src/components/hook/icons.js`），当前可用的 `builtin` "
@@ -443,13 +497,13 @@ msgstr ""
 "renders** (`<el-icon>` renders nothing); a name without a prefix is "
 "dropped during sanitising."
 
-#: ../../extend/contract.md:100
+#: ../../extend/contract.md:115
 msgid "单次返回节点数、层级、文本长度都有上限（`MAX_CHILDREN` / `MAX_DEPTH` / `MAX_TEXT`）。"
 msgstr ""
 "The node count per response, nesting depth and text length are all capped"
 " (`MAX_CHILDREN` / `MAX_DEPTH` / `MAX_TEXT`)."
 
-#: ../../extend/contract.md:101
+#: ../../extend/contract.md:116
 msgid ""
 "多语言：节点与 `config_schema` 可带 `text_key` / `label_key` / `placeholder_key` /"
 " `help_key`， 由前端词表（`web/src/i18n/zh.js` / `en.js`）翻译，词表没有该键时显示你给的原文。 "
@@ -467,7 +521,8 @@ msgstr ""
 "`.description`, so a site can localise a third-party hook inside the "
 "catalogue without touching the package."
 
-#: ../../extend/contract.md:106
+#: ../../extend/contract.md:121
+#, python-brace-format
 msgid ""
 "自带词表：更通用的是在清单里给 `translations`，把译文随钩子一起发布，站点完全不必预置。 结构为 `{语言: {title, "
 "description, fields: {字段key: {label, placeholder, help, options}}}}`， 其中 "
@@ -481,16 +536,16 @@ msgstr ""
 " placeholder, help, options}}}}`, where `options` maps a `select` / "
 "`radio` choice's `value` to its display text. The default-language text "
 "stays in `title` / `config_schema` as usual, while `translations` only "
-"holds **other languages**. Only `zh` / `en` are accepted, values are plain"
-" text, and the total is capped at 32 KB per hook. The front end prefers "
-"the translation and falls back to the default-language text for any "
-"missing entry."
+"holds **other languages**. Only `zh` / `en` are accepted, values are "
+"plain text, and the total is capped at 32 KB per hook. The front end "
+"prefers the translation and falls back to the default-language text for "
+"any missing entry."
 
-#: ../../extend/contract.md:113
+#: ../../extend/contract.md:128
 msgid "动作与数据集返回值"
 msgstr "Action and data-source return values"
 
-#: ../../extend/contract.md:115
+#: ../../extend/contract.md:130
 msgid "这里有**三层**「响应」，键名相近但互不相同，先分清再写代码："
 msgstr ""
 "There are **three layers** of response here. The key names look alike but"
@@ -563,32 +618,32 @@ msgstr "Your `upimg_*`"
 msgid "`libs/storage.py`，**不会**直接出现在 HTTP 响应里"
 msgstr "`libs/storage.py`; never appears in an HTTP response directly"
 
-#: ../../extend/contract.md:123
+#: ../../extend/contract.md:138
 msgid "所以动作接口的真实响应是两层嵌套："
 msgstr "So the real response of an action endpoint is nested two levels deep:"
 
-#: ../../extend/contract.md:138
+#: ../../extend/contract.md:153
 msgid "外层 `code` 是传输层结果，HTTP 200 时恒为 `\"OK\"`；内层 `code` 才是你的业务结果，`0` 成功、非 0 失败；"
 msgstr ""
 "The outer `code` is the transport result and is always `\"OK\"` for HTTP "
 "200; the inner `code` is your business result — `0` success, non-zero "
 "failure;"
 
-#: ../../extend/contract.md:139
+#: ../../extend/contract.md:154
 msgid "失败原因写在 `message`（英文），由前端映射成中文；`refresh: true` 让前端刷新当前块；"
 msgstr ""
 "the failure reason goes into `message` (English) and the front end maps "
 "it to Chinese; `refresh: true` makes the front end reload the current "
 "block;"
 
-#: ../../extend/contract.md:140
+#: ../../extend/contract.md:155
 #, python-brace-format
 msgid "数据集返回 `{items: [...], total: n}`，单行只保留可序列化的标量字段；"
 msgstr ""
 "a data source returns `{items: [...], total: n}`, keeping only "
 "serialisable scalar fields per row;"
 
-#: ../../extend/contract.md:141
+#: ../../extend/contract.md:156
 msgid ""
 "驱动 / processor / provider 的返回值同样是 `code: int` + `message`；沿用了老字段 `msg` 的 "
 "第三方驱动仍能工作（核心按 `message or msg` 读取），但新代码不要再用，见[存储驱动](storage.md)。"
@@ -598,7 +653,105 @@ msgstr ""
 "(the core reads `message or msg`), but new code must not — see [Storage "
 "drivers](storage.md)."
 
-#: ../../extend/contract.md:144
+#: ../../extend/contract.md:159
+msgid "文件上传（`file` 节点）"
+msgstr "File upload (`file` nodes)"
+
+#: ../../extend/contract.md:161
+msgid "声明了 `file` 节点的钩子，动作请求会从 JSON 变成 `multipart/form-data`："
+msgstr ""
+"For hooks that declare a `file` node, action requests become "
+"`multipart/form-data` instead of JSON:"
+
+#: ../../extend/contract.md
+msgid "部分"
+msgstr "Part"
+
+#: ../../extend/contract.md
+msgid "内容"
+msgstr "Content"
+
+#: ../../extend/contract.md
+msgid "`values`"
+msgstr "`values`"
+
+#: ../../extend/contract.md
+msgid "表单里其它字段的 JSON（`file` 节点的值不在其中）"
+msgstr ""
+"JSON of the other form fields (the `file` node values are not "
+"included)"
+
+#: ../../extend/contract.md
+msgid "`row`"
+msgstr "`row`"
+
+#: ../../extend/contract.md
+msgid "行操作的 `row`，JSON"
+msgstr "The `row` of a row action, as JSON"
+
+#: ../../extend/contract.md
+msgid "`files.<key>`"
+msgstr "`files.<key>`"
+
+#: ../../extend/contract.md
+msgid "该 `file` 节点选中的文件，多选时同名重复出现"
+msgstr ""
+"Files selected by that `file` node; with multiple selection the same "
+"key repeats"
+
+#: ../../extend/contract.md:169
+#, python-brace-format
+msgid "钩子的签名多一个 `files` 参数，值是 `{key: [FileStorage, ...]}`："
+msgstr ""
+"The hook signature gains a `files` parameter whose value is `{key: "
+"[FileStorage, ...]}`:"
+
+#: ../../extend/contract.md:178
+msgid "约束："
+msgstr "Constraints:"
+
+#: ../../extend/contract.md:180
+msgid ""
+"单次请求的**总字节**仍受进程级 `sapic_maxupload`（`MAX_CONTENT_LENGTH`，默认 25MB）限制； "
+"前端还会按节点里的 `max_files` / `max_bytes` 提前截断并提示，钩子必须自己再校验一次。"
+msgstr ""
+"The **total bytes** of one request are still bounded by the "
+"process-wide `sapic_maxupload` (`MAX_CONTENT_LENGTH`, 25MB by "
+"default); the frontend also truncates early and warns according to "
+"each node's `max_files` / `max_bytes`, but the hook must validate once "
+"more itself."
+
+#: ../../extend/contract.md:182
+msgid "文件只在动作里出现，而且按钮必须带 `with_form: true`（不带表单的动作拿不到文件）； 插槽是 GET、数据集只读，都不接收字节。"
+msgstr ""
+"Files only appear in actions, and the button must set `with_form: "
+"true` (an action without a form receives no files); slots are GET and "
+"data sources are read-only, so neither accepts bytes."
+
+#: ../../extend/contract.md:184
+msgid ""
+"钩子要自己复用站点策略（`uploads_enabled`、`check_upload_limits`、`check_upload_quota`、"
+" 禁用账号），核心不替它做。"
+msgstr ""
+"The hook must reuse the site policies itself (`uploads_enabled`, "
+"`check_upload_limits`, `check_upload_quota`, disabled accounts); the "
+"core does not do it for the hook."
+
+#: ../../extend/contract.md:186
+msgid "表单里的 `context` 会被忽略（始终按钩子配置在服务端重建），别指望用请求体伪造。"
+msgstr ""
+"A `context` in the form is ignored (it is always rebuilt server-side "
+"from the hook config), so do not expect to forge it with a request "
+"body."
+
+#: ../../extend/contract.md:187
+msgid "不做流式与断点续传：一次动作就是一次请求；目录很大时由钩子按 `max_files` 提示用户分批。"
+msgstr ""
+"There is no streaming or resumable upload: one action is one request; "
+"for a very large directory the hook should tell the user to split the "
+"batch according to `max_files`."
+
+#: ../../extend/contract.md:189
 msgid "相关接口"
 msgstr "Related endpoints"
 
@@ -684,8 +837,8 @@ msgid "`/api/v2/hooks/<name>/actions/<action>`"
 msgstr "`/api/v2/hooks/<name>/actions/<action>`"
 
 #: ../../extend/contract.md
-msgid "触发动作（`admin` scope 需管理员）"
-msgstr "Trigger an action (the `admin` scope requires an administrator)"
+msgid "触发动作（JSON 或 `file` 节点的 multipart；`admin` scope 需管理员）"
+msgstr "Trigger an action (JSON or multipart from a `file` node; the `admin` scope requires an administrator)"
 
 #: ../../extend/contract.md
 msgid "`/api/v2/hooks/<name>/data/<source>`"
@@ -740,4 +893,22 @@ msgid "市场列表（`page` / `page_size` 分页）+ 本地安装/加载状态"
 msgstr ""
 "Market listing (`page` / `page_size` pagination) plus local "
 "installed/loaded state"
+
+#~ msgid ""
+#~ "**结构**：`fieldset`、`group`、`row`（`gap`）、`col`（`span`）、`tabs`、`collapse`、"
+#~ " `list`（`empty`）、`list_item`（`title`、`description`、`row_actions`）"
+#~ msgstr ""
+#~ "**Structure**: `fieldset`, `group`, `row` "
+#~ "(`gap`), `col` (`span`), `tabs`, `collapse`,"
+#~ " `list` (`empty`), `list_item` (`title`, "
+#~ "`description`, `row_actions`)"
+
+#~ msgid ""
+#~ "**展示**：`text`（`muted`）、`alert` / "
+#~ "`badge`（`level`）、`image`（`src`、`alt`、`fit`）、 "
+#~ "`code`、`divider`（`label`）"
+#~ msgstr ""
+#~ "**Display**: `text` (`muted`), `alert` / "
+#~ "`badge` (`level`), `image` (`src`, `alt`, "
+#~ "`fit`), `code`, `divider` (`label`)"
 

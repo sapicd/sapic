@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: sapic 2.0.0\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-08 22:05+0800\n"
+"POT-Creation-Date: 2026-12-09 23:45+0800\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language: en\n"
@@ -100,8 +100,10 @@ msgstr ""
 "`upimg_url`)"
 
 #: ../../extend/index.md
-msgid "对象存储驱动"
-msgstr "Object storage driver"
+msgid "对象存储驱动；可用 `__visibility__` 声明只支持哪些访问方式"
+msgstr ""
+"Object storage driver; it may declare `__visibility__` to restrict the "
+"access modes it serves"
 
 #: ../../extend/index.md
 msgid "`libs/storage.py` 的上传/读取/删除"
@@ -205,18 +207,22 @@ msgstr ""
 "or an installed site-packages)."
 
 #: ../../extend/index.md:28
-msgid "**校验元数据**：缺 `__version__` / `__author__` 的模块被跳过并记日志，不影响其它钩子。"
+msgid ""
+"**校验元数据**：缺 `__version__` / `__author__` 的模块被跳过并记日志，不影响其它钩子； 存储驱动还可以声明 "
+"`__visibility__`，见[驱动声明访问方式](storage.md#驱动声明访问方式)。"
 msgstr ""
 "**Metadata check**: modules missing `__version__` / `__author__` are "
-"skipped and logged without affecting other hooks."
+"skipped and logged without affecting other hooks. Storage drivers can also "
+"declare `__visibility__`, see [driver-declared access "
+"modes](storage.md#driver-declared-access-modes)."
 
-#: ../../extend/index.md:29
+#: ../../extend/index.md:30
 msgid "**启停**：`hooks_state` 里的布尔值优先，缺省看模块自己的 `__state__`（默认启用）。"
 msgstr ""
 "**Enable/disable**: a boolean in `hooks_state` wins; otherwise the module"
 " `__state__` applies (enabled by default)."
 
-#: ../../extend/index.md:30
+#: ../../extend/index.md:31
 msgid ""
 "**配置**：`hooks_config` 存钩子级配置，字段由 `hook_manifest()` 的 `config_schema` 声明， "
 "后台钩子页据此渲染表单（`PUT /api/v2/hooks/config/<name>`）。"
@@ -225,7 +231,7 @@ msgstr ""
 " declared by `config_schema` in `hook_manifest()`, and the admin hooks "
 "page renders the form from it (`PUT /api/v2/hooks/config/<name>`)."
 
-#: ../../extend/index.md:32
+#: ../../extend/index.md:33
 msgid ""
 "**调用**：认证/存储/后处理按契约进入热路径；界面块、动作、数据集按前端请求触发。 "
 "处理器（`upimg_stream_processor`）还会拿到自己的 `config`（如 `imgproc` 的 `quality`）， "
@@ -240,7 +246,7 @@ msgstr ""
 "(`review_image`) is **not on the request path**: the `flask sa review-"
 "pending` scan calls it, see [content moderation](moderator.md)."
 
-#: ../../extend/index.md:37
+#: ../../extend/index.md:38
 msgid ""
 "钩子热重载：`POST /api/v2/hooks/reload` 立即重建快照；平时每隔 `HOOK_RELOAD_TIME` 按「源文件 "
 "mtime + 已登记模块列表」决定是否换快照， 多 worker 部署下任意进程改了启停/安装列表，其它进程也会跟上。"
@@ -251,52 +257,52 @@ msgstr ""
 "a multi-worker deployment a change made in any process reaches the "
 "others."
 
-#: ../../extend/index.md:41
+#: ../../extend/index.md:42
 msgid "写一个最小钩子"
 msgstr "Write a minimal hook"
 
-#: ../../extend/index.md:43
+#: ../../extend/index.md:44
 msgid "先跑通再对照契约。下面是一个只有界面块的钩子（不声明 `__catalog__`，一个文件即可）："
 msgstr ""
 "Get it running first, then read the contract. Below is a hook with a "
 "single interface block (no `__catalog__`; one file is enough):"
 
-#: ../../extend/index.md:64
+#: ../../extend/index.md:65
 msgid "本地联调：不用打包、不用重启进程。"
 msgstr "Local debugging: no packaging, no process restart."
 
-#: ../../extend/index.md:79
+#: ../../extend/index.md:80
 msgid "钩子跑在应用进程里：日志用 `logging.getLogger(__name__)`，与后端同一个输出；`print()` 不走日志。"
 msgstr ""
 "Hooks run inside the application process: log with "
 "`logging.getLogger(__name__)` so output goes to the same place as the "
 "backend; `print()` does not reach the log."
 
-#: ../../extend/index.md:80
+#: ../../extend/index.md:81
 msgid "写成包（`sapic_storage_s3/`）时用 `pip install -e .` 装进当前解释器，再登记模块名同样能加载。"
 msgstr ""
 "When you turn it into a package (`sapic_storage_s3/`), install it into "
 "the running interpreter with `pip install -e .` and register the module "
 "name — it loads the same way."
 
-#: ../../extend/index.md:81
+#: ../../extend/index.md:82
 msgid "插槽会渲染在哪个页面由白名单决定（见[钩子基础契约](contract.md)），`admin.*` 开头的只对管理员渲染。"
 msgstr ""
 "Which page a slot renders on is decided by the allowlist (see [Hook "
 "basics](contract.md)); slots starting with `admin.` only render for "
 "administrators."
 
-#: ../../extend/index.md:82
+#: ../../extend/index.md:83
 msgid "本地环境搭建、跑测试与代码风格见[开发与贡献](../dev.md)。"
 msgstr ""
 "Local environment, tests and code style are covered in [Development and "
 "contributing](../dev.md)."
 
-#: ../../extend/index.md:84
+#: ../../extend/index.md:85
 msgid "照抄哪个内置实现"
 msgstr "Which built-in to copy"
 
-#: ../../extend/index.md:86
+#: ../../extend/index.md:87
 msgid "写自己的之前，先读 `server/sapic/hooks/` 里最短的对应实现："
 msgstr ""
 "Before writing your own, read the shortest matching implementation under "
@@ -390,17 +396,17 @@ msgstr "No built-in; use the 20-line sample above"
 msgid "节点词表与动作返回值"
 msgstr "The node vocabulary and action return values"
 
-#: ../../extend/index.md:97
+#: ../../extend/index.md:98
 msgid "安装第三方包"
 msgstr "Installing third-party packages"
 
-#: ../../extend/index.md:99
+#: ../../extend/index.md:100
 msgid "两种方式都能把包交给 sapic（打包细节见 [发布与安装](publishing.md)）："
 msgstr ""
 "Both routes hand the package to sapic (packaging details are in "
 "[Packaging and publishing](publishing.md)):"
 
-#: ../../extend/index.md:101
+#: ../../extend/index.md:102
 msgid ""
 "**后台安装**（推荐）：`POST /api/v2/hooks/install`，等价于 `pip install --target "
 "$HOOK_PKG_STORAGE_DIR <包名>`；如果包目录名与模块名不同， 再用 `POST /api/v2/hooks/import` "
@@ -411,7 +417,7 @@ msgstr ""
 "the package directory name differs from the module name, register the "
 "module with `POST /api/v2/hooks/import` afterwards."
 
-#: ../../extend/index.md:104
+#: ../../extend/index.md:105
 msgid ""
 "**手动安装**：把包装进 `HOOK_PKG_STORAGE_DIR`（默认 `data/hooks`，已在 `sys.path` 上）， "
 "或装进解释器的 site-packages，然后登记模块名。"
@@ -420,7 +426,7 @@ msgstr ""
 "`data/hooks`, already on `sys.path`) or install it into the interpreter "
 "site-packages, then register the module name."
 
-#: ../../extend/index.md:107
+#: ../../extend/index.md:108
 msgid ""
 "该目录只加入 `sys.path`，**不参与扫描**：`pip install --target` 会把依赖一并丢进去， "
 "按目录扫描会让无关第三方代码被当作钩子执行。"
@@ -429,18 +435,18 @@ msgstr ""
 " install --target` drops dependencies in there too, and scanning it would"
 " execute unrelated third-party code as hooks."
 
-#: ../../extend/index.md:110
+#: ../../extend/index.md:111
 msgid "安全边界"
 msgstr "Security boundaries"
 
-#: ../../extend/index.md:112
+#: ../../extend/index.md:113
 msgid "安装、导入、删除、重载、读配置都是 admin 接口；钩子代码本身就是任意 Python， 没有沙箱，装之前要信任来源。"
 msgstr ""
 "Installing, importing, deleting, reloading and reading config are all "
 "admin APIs; hook code is arbitrary Python with no sandbox, so trust the "
 "source before installing."
 
-#: ../../extend/index.md:114
+#: ../../extend/index.md:115
 msgid ""
 "钩子返回的界面是**声明式 JSON**，不是 HTML/JS。节点类型、键、`href` 协议、 `action` 名、插槽名都在 "
 "`libs/ui.py` 白名单里清洗，未知内容直接丢弃， 因此插件不能在前端注入脚本。"
@@ -450,14 +456,14 @@ msgstr ""
 "sanitised against the `libs/ui.py` allowlist and unknown content is "
 "dropped, so a plugin cannot inject scripts into the front end."
 
-#: ../../extend/index.md:117
+#: ../../extend/index.md:118
 msgid "动作的 `scope` 由清单声明，`admin` 动作只有管理员能触发；数据源接口本身要求管理员。"
 msgstr ""
 "An action `scope` is declared in the manifest and `admin` actions can "
 "only be triggered by administrators; data source endpoints require an "
 "administrator as well."
 
-#: ../../extend/index.md:118
+#: ../../extend/index.md:119
 msgid ""
 "驱动拿到的配置由核心合并（钩子级默认值 + 后端行配置 + 运行时 `root`）， 驱动不能决定图片可见性、优先级或过期策略，那些留在 "
 "`libs/storage.py`。"
@@ -465,4 +471,7 @@ msgstr ""
 "Driver config is merged by the core (hook defaults + backend row config +"
 " the runtime `root`); a driver cannot decide image visibility, priority "
 "or expiry policy — those stay in `libs/storage.py`."
+
+#~ msgid "对象存储驱动"
+#~ msgstr "Object storage driver"
 

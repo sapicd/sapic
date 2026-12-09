@@ -22,11 +22,11 @@ from ..libs.storage import (
     delete_backend,
     list_backend_rows,
     private_readable,
+    public_readable,
     update_backend,
     upload_drivers,
 )
 from ..models import StorageBackend
-from ..models.storage import VISIBILITY_PUBLIC
 from ..utils.web import ok
 
 bp = Blueprint("backends", __name__)
@@ -49,6 +49,8 @@ def _drivers() -> list[dict]:
             "fields": manifest["config_schema"],
             #: 能否作为「私有」后端：驱动要能签发临时读地址（本地驱动除外）。
             "private_readable": private_readable(manifest["name"]),
+            #: 能否作为「公开」后端：驱动得能给出直链，否则公开行毫无意义。
+            "public_readable": public_readable(manifest["name"]),
         }
         if manifest.get("title_key"):
             item["title_key"] = manifest["title_key"]
@@ -85,7 +87,8 @@ def add_backend():
         config=data.get("config"),
         priority=data.get("priority"),
         enabled=data.get("enabled", True),
-        visibility=data.get("visibility") or VISIBILITY_PUBLIC,
+        #: 省略时由驱动决定初始访问方式（只有 sapic 能读的存储默认 private）。
+        visibility=data.get("visibility"),
     )
     invalidate_all_raw()
     return ok(_payload(), status=201)
