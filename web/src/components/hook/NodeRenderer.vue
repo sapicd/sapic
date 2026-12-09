@@ -249,7 +249,7 @@ async function onRowAction(action) {
     v-else-if="node.type === 'link'"
     class="node-link"
     :type="node.variant && node.variant !== 'default' ? buttonType : 'primary'"
-    :underline="false"
+    underline="never"
     :href="node.href"
     :target="node.target === 'blank' ? '_blank' : '_self'"
     rel="noopener noreferrer"

@@ -2,6 +2,39 @@ import { defineStore } from 'pinia'
 
 import { api } from '@/api/client'
 
+const VIDEO_EXTS = ['mp4', 'webm', 'mov', 'm4v', 'avi']
+
+const DEFAULT_EXTS = ['jpg', 'jpeg', 'png', 'gif', 'webp', 'bmp', 'ico', 'svg', ...VIDEO_EXTS]
+
+//: 已知后缀 → MIME。accept 用 MIME 而不是 `.jpg` 这类扩展名列表，手机点上传框才会进
+//: 系统相册；只给扩展名时 Android 常把它当成「文件」选择器，只能从文件管理里翻。
+const MIME_BY_EXT = {
+  avif: 'image/avif',
+  bmp: 'image/bmp',
+  gif: 'image/gif',
+  ico: 'image/x-icon',
+  jpeg: 'image/jpeg',
+  jpg: 'image/jpeg',
+  png: 'image/png',
+  svg: 'image/svg+xml',
+  tiff: 'image/tiff',
+  webp: 'image/webp',
+  avi: 'video/x-msvideo',
+  m4v: 'video/x-m4v',
+  mkv: 'video/x-matroska',
+  mov: 'video/quicktime',
+  mp4: 'video/mp4',
+  webm: 'video/webm',
+}
+
+//: 站点允许上传的后缀（不带点、已去重），按视频开关过滤；accept 与前端校验都从这份派生。
+function allowedExts(state) {
+  const raw = state.uploadAllowedExt ? state.uploadAllowedExt.split(',') : DEFAULT_EXTS
+  const exts = raw.map((item) => item.trim().replace(/^\./, '').toLowerCase()).filter(Boolean)
+  const unique = [...new Set(exts)]
+  return state.allowVideo ? unique : unique.filter((ext) => !VIDEO_EXTS.includes(ext))
+}
+
 export const useSiteStore = defineStore('site', {
   state: () => ({
     name: 'sapic',
@@ -45,20 +78,13 @@ export const useSiteStore = defineStore('site', {
     //: 未配置站点 Logo 时用内置的旧版 logo。
     logoUrl: (state) => state.logo || `${import.meta.env.BASE_URL}logo.png`,
 
-    //: accept 属性：站点白名单 + 视频开关。
+    //: 允许的后缀（不带点），粘贴/拖拽的前端校验按它比对文件名。
+    uploadExts: (state) => allowedExts(state),
+
+    //: accept 属性：已知后缀给 MIME（手机才会进相册），未知后缀保留 .ext 兜底。
     uploadAccept: (state) => {
-      const videoExts = ['.mp4', '.webm', '.mov', '.m4v', '.avi']
-      const exts = (
-        state.uploadAllowedExt
-          ? state.uploadAllowedExt.split(',')
-          : ['jpg', 'jpeg', 'png', 'gif', 'webp', 'bmp', 'ico', 'svg', ...videoExts]
-      )
-        .map((item) => `.${item.trim().replace(/^\./, '')}`)
-        .filter((item) => item !== '.')
-      const allowed = state.allowVideo
-        ? exts
-        : exts.filter((item) => !videoExts.includes(item))
-      return allowed.join(',') || 'image/*'
+      const rules = allowedExts(state).map((ext) => MIME_BY_EXT[ext] || `.${ext}`)
+      return [...new Set(rules)].join(',') || 'image/*'
     },
   },
 

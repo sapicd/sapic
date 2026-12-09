@@ -124,7 +124,7 @@ onMounted(() => loadVersion())
           <el-link
             v-if="version?.url"
             type="primary"
-            :underline="false"
+            underline="never"
             :href="version.url"
             target="_blank"
             rel="noopener"

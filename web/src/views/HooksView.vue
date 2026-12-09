@@ -549,7 +549,7 @@ onMounted(refresh)
                 <el-link
                   v-if="row.home"
                   type="primary"
-                  :underline="false"
+                  underline="never"
                   :href="row.home"
                   target="_blank"
                   rel="noopener"

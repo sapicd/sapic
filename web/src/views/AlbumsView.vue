@@ -252,7 +252,7 @@ onBeforeUnmount(() => {
       >
         <el-table-column :label="t('albums.name')" min-width="180">
           <template #default="{ row }">
-            <el-link type="primary" :underline="false">{{ albumName(row) }}</el-link>
+            <el-link type="primary" underline="never">{{ albumName(row) }}</el-link>
             <el-tag v-if="row.is_default" size="small" effect="plain" class="album-tag">
               {{ t('albums.isDefault') }}
             </el-tag>

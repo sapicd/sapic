@@ -679,7 +679,7 @@ onMounted(() => {
               <el-link
                 v-if="prefs.bg_opacity !== null"
                 type="primary"
-                :underline="false"
+                underline="never"
                 @click="followSiteOpacity"
               >
                 {{ t('settings.followSite') }}

@@ -344,7 +344,7 @@ onMounted(load)
                 v-for="item in shareFormats"
                 :key="item.key"
                 type="primary"
-                :underline="false"
+                underline="never"
                 @click="copyText(item.value)"
               >
                 {{ item.label }}
@@ -390,7 +390,7 @@ onMounted(load)
               <el-link
                 class="replica-copy"
                 type="primary"
-                :underline="false"
+                underline="never"
                 @click="copyText(storage.link)"
               >
                 {{ t('detail.copyObjectLink') }}

@@ -126,15 +126,10 @@ function onFileChange(file) {
   }
 }
 
-//: 与 el-upload 的 accept 口径一致：既支持扩展名，也支持 image/* 这类通配。
-function isAccepted(name, type) {
-  const mime = (type || '').toLowerCase()
-  return site.uploadAccept.split(',').some((item) => {
-    const rule = item.trim().toLowerCase()
-    if (!rule) return false
-    if (rule.endsWith('/*')) return mime.startsWith(rule.slice(0, -1))
-    return name.toLowerCase().endsWith(rule)
-  })
+//: accept 现在是给系统选择器看的 MIME 列表，前端校验按站点后缀白名单比对文件名。
+function isAccepted(name) {
+  const lower = (name || '').toLowerCase()
+  return site.uploadExts.some((ext) => lower.endsWith(`.${ext}`))
 }
 
 function pasteName(raw) {
@@ -193,7 +188,7 @@ function onPaste(event) {
   let added = 0
   for (const raw of pending) {
     const name = pasteName(raw)
-    if (!isAccepted(name, raw.type)) {
+    if (!isAccepted(name)) {
       ElMessage.warning(t('upload.unsupportedPaste', { name }))
       continue
     }
@@ -218,7 +213,7 @@ function parseImageUrl(text) {
     return null
   }
   if (url.protocol !== 'http:' && url.protocol !== 'https:') return null
-  if (!isAccepted(url.pathname, '')) return null
+  if (!isAccepted(url.pathname)) return null
   return url
 }
 

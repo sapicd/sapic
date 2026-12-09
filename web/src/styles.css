@@ -346,10 +346,14 @@ a {
   font-weight: 650;
   letter-spacing: 0.2px;
   color: var(--app-text);
+  /*: 标题常是一长串不带空格的编码或下载原名，窄屏上会把页面顶出横向滚动条，
+     允许在任意位置断行；max-width 与 min-width 一起兜住 flex 子项的默认扩张。 */
+  overflow-wrap: anywhere;
 }
 
 .page__heading {
   min-width: 0;
+  max-width: 100%;
 }
 
 .page__subtitle {
