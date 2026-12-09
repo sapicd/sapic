@@ -493,6 +493,7 @@ export default {
     addFailed: '添加失败',
     addedAt: '添加时间',
     createTitle: '新建相册',
+    count: '{n} 张',
     deleteConfirm: '确定删除相册「{name}」吗？',
     deleteFailed: '删除失败（相册非空时无法删除）',
     deleteTitle: '删除相册',

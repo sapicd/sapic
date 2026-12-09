@@ -588,6 +588,95 @@ a {
   margin: 0;
 }
 
+/*: 窄屏相册列表：表格放不下（七列只能横向滚动、每行右边还空一大片），改成一行一个相册：
+   名称与标签一行、描述（有才显示）一行、可见性/张数/时间与操作一行，整行可点进相册。 */
+.album-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  padding: 12px 0;
+  border-bottom: 1px solid var(--app-divider);
+  cursor: pointer;
+}
+
+.album-row:last-child {
+  border-bottom: none;
+}
+
+.album-row__title {
+  display: flex;
+  flex: 1 1 100%;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+/*: 长名字要能缩：nowrap 的 flex 子项默认不收缩，min-width: 0 才轮得到省略号，
+   否则 min-content 会把整页顶宽，右边一截内容被挤出视口。 */
+.album-row__name {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--app-text);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.album-row__desc {
+  display: -webkit-box;
+  flex: 1 1 100%;
+  margin: 0;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  font-size: 12px;
+  color: var(--app-text-muted);
+}
+
+/*: 元信息吃掉剩余宽度、操作靠右，右侧不留空档。 */
+.album-row__foot {
+  display: flex;
+  flex: 1 1 100%;
+  align-items: center;
+  gap: 8px;
+}
+
+.album-row__meta {
+  display: flex;
+  flex: 1 1 auto;
+  flex-wrap: wrap;
+  gap: 2px 10px;
+  font-size: 12px;
+  color: var(--app-text-muted);
+}
+
+.album-row__actions {
+  display: flex;
+  flex: 0 0 auto;
+  gap: 4px;
+  margin-left: auto;
+}
+
+.album-row__actions .el-button {
+  margin-left: 0;
+}
+
+@media (max-width: 768px) {
+  /*: 说明文案与新建按钮横排会被挤成一条窄缝，窄屏改成上下排。 */
+  .album-intro {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 8px;
+  }
+
+  .album-intro .el-button {
+    align-self: flex-start;
+  }
+}
+
 .share-add {
   display: flex;
   align-items: center;
@@ -765,6 +854,8 @@ a {
 
 .upload-results {
   display: grid;
+  /*: auto 列会被内容的最小宽度顶开，长链接能把整块推送出视口；minmax(0, 1fr) 钉死列宽。 */
+  grid-template-columns: minmax(0, 1fr);
   gap: 12px;
   margin-top: 18px;
   text-align: left;
@@ -791,9 +882,11 @@ a {
   flex: 0 0 auto;
 }
 
+/*: flex-basis 取 0：basis 为 auto 时超长的文件名/链接会被当成"这一行放不下"，
+    窄屏折行时会把整块挤到缩略图下面，缩略图孤零零占一行。 */
 .upload-result__body {
   min-width: 0;
-  flex: 1 1 auto;
+  flex: 1 1 0;
 }
 
 .upload-result__name {
@@ -810,6 +903,37 @@ a {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+/*: 复制/详情单独成块，宽屏跟在链接右边，窄屏整块折到下一行（见 768 媒体查询）。 */
+.upload-result__actions {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 8px;
+}
+
+.upload-result__actions .el-button {
+  margin: 0;
+}
+
+@media (max-width: 768px) {
+  /*: 链接在手机上横排只会被截断、想看完还得左右拖，改成折行显示全文，按钮收到下一行。 */
+  .upload-result {
+    flex-wrap: wrap;
+    row-gap: 10px;
+  }
+
+  .upload-result__link {
+    overflow-wrap: anywhere;
+    white-space: normal;
+    word-break: break-all;
+  }
+
+  .upload-result__actions {
+    flex: 1 1 100%;
+    justify-content: flex-end;
+  }
 }
 
 /* ============================================================
@@ -1230,17 +1354,21 @@ a {
   }
 }
 
-/*: 瀑布流视图：CSS columns 让卡片按自然高度分列，顺序先竖后横。 */
+/*: 瀑布流视图：列数与每张卡片的坐标由脚本算（ImagesView 的 masonryLayout，按最矮列
+    依次填卡），CSS 只负责绝对定位。CSS columns 做不到这点：它按整列兜底，一张很高的图
+    就能把某列拉长几百像素，各列底部对不齐。
+    容器高度由行内 style 给出，绝对定位的子元素撑不开父元素。 */
 .image-grid.image-grid--masonry {
+  position: relative;
   display: block;
-  column-count: 3;
-  column-gap: 18px;
 }
 
 /*: 瀑布流只显示图片本身：卡片不再承担外框，背景、边框、阴影与圆角全部关掉。 */
 .image-grid.image-grid--masonry .image-card {
-  break-inside: avoid;
-  margin-bottom: 18px;
+  position: absolute;
+  top: 0;
+  left: 0;
+  margin: 0;
   border: none;
   border-radius: 0;
   background: transparent;
@@ -1265,7 +1393,7 @@ a {
   transform: none;
 }
 
-/*: 网格的 4:3 裁剪在瀑布流里关掉，图片按原始比例铺开才有长短错落。 */
+/*: 网格的 4:3 裁剪在瀑布流里关掉，比例改由行内 style 按原图宽高给出。 */
 .image-grid.image-grid--masonry .image-card__media {
   aspect-ratio: auto;
   background: transparent;
@@ -1273,31 +1401,12 @@ a {
   cursor: zoom-in;
 }
 
+/*: 卡片高度是脚本提前算好的，图片必须填满整块，否则会留出一截空白让相邻卡片看着不对齐；
+   只有超过两列高的长图会被裁，裁的时候保留顶部（截图的关键内容通常在最上面）。 */
 .image-grid.image-grid--masonry .image-card__media img {
-  height: auto;
-}
-
-@media (max-width: 1200px) {
-  .image-grid.image-grid--masonry {
-    column-count: 2;
-  }
-}
-
-@media (max-width: 768px) {
-  .image-grid.image-grid--masonry {
-    column-count: 2;
-    column-gap: 12px;
-  }
-  .image-grid.image-grid--masonry .image-card {
-    margin-bottom: 12px;
-  }
-}
-
-@media (max-width: 480px) {
-  .image-grid.image-grid--masonry {
-    column-count: 1;
-    column-gap: 10px;
-  }
+  height: 100%;
+  object-fit: cover;
+  object-position: center top;
 }
 
 /*: 图片墙：瀑布流的全屏宿主。非全屏时只是普通容器，不改变任何排版。 */
@@ -1321,17 +1430,7 @@ a {
   background: #0d1218;
 }
 
-/*: 全屏后宽了，用列宽而非固定列数，浏览器按实际宽度自己决定分几列。 */
-.image-wall--fullscreen .image-grid.image-grid--masonry {
-  column-count: auto;
-  column-width: 320px;
-  column-gap: 12px;
-}
-
-.image-wall--fullscreen .image-grid.image-grid--masonry .image-card {
-  margin-bottom: 12px;
-}
-
+/*: 全屏后容器变宽，列数由脚本按宽度重排，这里不用再管列宽。 */
 .image-wall--fullscreen .load-more-sentinel {
   color: rgba(255, 255, 255, 0.6);
 }

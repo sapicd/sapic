@@ -88,6 +88,116 @@ const gridClass = computed(() =>
     : 'image-grid image-grid--five',
 )
 
+//: 瀑布流的列数与每张卡片的坐标都由 JS 算：CSS columns 只能整列兜底，图高低差一大
+//: 各列底部就会差一整张图。这里按容器宽度决定列数，再把卡片依次塞进当前最矮的一列。
+const MASONRY_TARGET_WIDTH = 300
+const MASONRY_MAX_COLUMNS = 6
+const gridRef = ref(null)
+const gridWidth = ref(0)
+//: 没有宽高信息的老数据/外链，等图真正加载出来再按自然比例回填，避免占位高度与实际不符。
+const measuredRatios = ref({})
+let gridObserver = null
+
+//: 卡片间距：窄屏收紧一点，列宽不吃紧时保持 12px。
+function masonryGap(width) {
+  return width < 480 ? 8 : 12
+}
+
+//: 宽高比：优先用后端记录的尺寸，其次用加载后测到的实际比例，都没有先按 4:3 占位。
+function itemRatio(item) {
+  const width = Number(item.width)
+  const height = Number(item.height)
+  if (width > 0 && height > 0) return width / height
+  const measured = measuredRatios.value[item.sha]
+  if (measured > 0) return measured
+  return 4 / 3
+}
+
+//: 单张卡片最多两列宽那么高：长截图/拼图按原始比例能有三四列高，一张就把整列拉长，
+//: 各列底部差出一大截。超出部分按 cover 从上往下裁掉，点开大图仍是完整原图。
+const MASONRY_MAX_HEIGHT_RATIO = 2
+
+function cardRatio(item) {
+  return Math.max(itemRatio(item), 1 / MASONRY_MAX_HEIGHT_RATIO)
+}
+
+const masonryLayout = computed(() => {
+  if (viewMode.value !== 'masonry' || !items.value.length) return { cards: [], height: 0 }
+  const width = gridWidth.value
+  if (width <= 0) return { cards: [], height: 0 }
+  const gap = masonryGap(width)
+  const columns = Math.max(
+    1,
+    Math.min(MASONRY_MAX_COLUMNS, Math.round((width + gap) / (MASONRY_TARGET_WIDTH + gap))),
+  )
+  const columnWidth = (width - gap * (columns - 1)) / columns
+  const heights = new Array(columns).fill(0)
+  const cards = items.value.map((item) => {
+    const cardHeight = columnWidth / cardRatio(item)
+    let shortest = 0
+    for (let index = 1; index < columns; index += 1) {
+      if (heights[index] < heights[shortest] - 1) shortest = index
+    }
+    const card = {
+      sha: item.sha,
+      left: shortest * (columnWidth + gap),
+      top: heights[shortest],
+      width: columnWidth,
+      height: cardHeight,
+    }
+    heights[shortest] += cardHeight + gap
+    return card
+  })
+  return { cards, height: Math.max(...heights) - gap }
+})
+
+const masonryCards = computed(() => {
+  const map = new Map()
+  for (const card of masonryLayout.value.cards) map.set(card.sha, card)
+  return map
+})
+
+//: 卡片绝对定位后不再撑开父容器，高度交给行内 style。
+const masonryStyle = computed(() =>
+  viewMode.value === 'masonry' && masonryLayout.value.cards.length
+    ? { height: `${masonryLayout.value.height}px` }
+    : {},
+)
+
+//: 用 left/top 而不是 transform：`.image-card` 自带 transform 过渡，混用会跟定位打架。
+function cardStyle(item) {
+  if (viewMode.value !== 'masonry') return {}
+  const card = masonryCards.value.get(item.sha)
+  if (!card) return { visibility: 'hidden' }
+  return { left: `${card.left}px`, top: `${card.top}px`, width: `${card.width}px` }
+}
+
+//: 容器宽度变化（窗口缩放、进出全屏）要重排列数。
+function observeGrid(element) {
+  gridObserver?.disconnect()
+  gridObserver = null
+  if (!element) return
+  gridWidth.value = element.clientWidth
+  if (typeof ResizeObserver === 'undefined') return
+  gridObserver = new ResizeObserver((entries) => {
+    const width = entries[0]?.contentRect.width || 0
+    if (width > 0 && Math.abs(width - gridWidth.value) > 0.5) gridWidth.value = width
+  })
+  gridObserver.observe(element)
+}
+
+watch(gridRef, (element) => observeGrid(element), { flush: 'post' })
+
+//: 图片/视频真实尺寸出来后校正比例，只对缺少宽高信息的卡片生效。
+function measureMedia(item, event) {
+  if (viewMode.value !== 'masonry') return
+  if (Number(item.width) > 0 && Number(item.height) > 0) return
+  const element = event.target
+  const width = element.naturalWidth || element.videoWidth || 0
+  const height = element.naturalHeight || element.videoHeight || 0
+  if (width > 0 && height > 0) measuredRatios.value[item.sha] = width / height
+}
+
 const uploadableAlbums = computed(() =>
   albums.value.filter((album) => album.permission !== 'read'),
 )
@@ -573,13 +683,10 @@ function absolute(url) {
   return new URL(url, window.location.origin).toString()
 }
 
-//: 瀑布流下按图片自然宽高比撑占位，避免加载时卡片跳动；无宽高时由图片自身撑开。
+//: 瀑布流下卡片高度是提前算好写死的，图片必须按同一比例撑开才不会互相压住。
 function mediaStyle(item) {
   if (viewMode.value !== 'masonry') return {}
-  const width = Number(item.width)
-  const height = Number(item.height)
-  if (width > 0 && height > 0) return { aspectRatio: `${width} / ${height}` }
-  return {}
+  return { aspectRatio: String(cardRatio(item)) }
 }
 
 onMounted(async () => {
@@ -598,6 +705,8 @@ onMounted(async () => {
 })
 
 onBeforeUnmount(() => {
+  gridObserver?.disconnect()
+  gridObserver = null
   window.removeEventListener('keydown', onKeydown)
   document.removeEventListener('fullscreenchange', onFullscreenChange)
   document.removeEventListener('webkitfullscreenchange', onFullscreenChange)
@@ -766,7 +875,8 @@ onBeforeUnmount(() => {
       </el-button>
     </div>
 
-    <div v-if="loading && !items.length" :class="gridClass">
+    <!--: 骨架屏固定用五列网格：瀑布流容器是被绝对定位子元素撑不开的空壳。 -->
+    <div v-if="loading && !items.length" class="image-grid image-grid--five">
       <div v-for="n in 15" :key="n" class="image-skeleton">
         <el-skeleton animated>
           <template #template>
@@ -809,12 +919,13 @@ onBeforeUnmount(() => {
         <el-icon><Close /></el-icon>
       </button>
 
-      <div :class="gridClass">
+      <div ref="gridRef" :class="gridClass" :style="masonryStyle">
         <div
           v-for="item in items"
           :key="item.sha"
           class="image-card"
           :class="{ 'is-selected': isSelected(item.sha) }"
+          :style="cardStyle(item)"
         >
           <el-checkbox
             v-if="session.authenticated && batchMode"
@@ -834,6 +945,7 @@ onBeforeUnmount(() => {
               muted
               playsinline
               preload="none"
+              @loadedmetadata="measureMedia(item, $event)"
             />
             <img
               v-else
@@ -841,6 +953,7 @@ onBeforeUnmount(() => {
               :alt="item.title || item.filename"
               loading="lazy"
               decoding="async"
+              @load="measureMedia(item, $event)"
             />
             <span v-if="item.is_video" class="image-card__play" aria-hidden="true" />
             <!--: 瀑布流纯展示，不挂悬停操作按钮；点图片直接开大图。 -->

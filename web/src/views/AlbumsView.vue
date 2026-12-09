@@ -1,5 +1,5 @@
 <script setup>
-import { computed, onMounted, reactive, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
 import { useRouter } from 'vue-router'
 
 import { api, errorMessage } from '@/api/client'
@@ -10,6 +10,14 @@ import { formatTime } from '@/utils/format'
 
 const router = useRouter()
 const site = useSiteStore()
+
+//: 窄屏放不下七列表格（只能横向滚动、右上全空着），改成一条相册一行的列表。
+const narrowQuery = window.matchMedia('(max-width: 768px)')
+const narrowScreen = ref(narrowQuery.matches)
+
+function syncNarrowScreen(event) {
+  narrowScreen.value = event.matches
+}
 
 const VISIBILITIES = computed(() => [
   { label: t('images.public'), value: 'public' },
@@ -212,7 +220,17 @@ async function removeShare(member) {
   }
 }
 
-onMounted(load)
+onMounted(() => {
+  //: 旧 Safari 的 MediaQueryList 只有 addListener。
+  if (narrowQuery.addEventListener) narrowQuery.addEventListener('change', syncNarrowScreen)
+  else narrowQuery.addListener(syncNarrowScreen)
+  load()
+})
+
+onBeforeUnmount(() => {
+  if (narrowQuery.removeEventListener) narrowQuery.removeEventListener('change', syncNarrowScreen)
+  else narrowQuery.removeListener(syncNarrowScreen)
+})
 </script>
 
 <template>
@@ -224,7 +242,7 @@ onMounted(load)
       <p class="hint">{{ t('albums.intro') }}</p>
     </div>
 
-    <el-card>
+    <el-card v-if="!narrowScreen">
       <el-table
         v-loading="loading"
         :data="albums"
@@ -313,6 +331,72 @@ onMounted(load)
           <el-empty :description="t('albums.empty')" :image-size="60" />
         </template>
       </el-table>
+    </el-card>
+
+    <!--: 窄屏列表：一行一个相册，名称与标签一行、描述（有才显示）一行、可见性/张数/时间
+        与操作同一行，整行可点进相册，不再有挤成一排又横向滚不动的表格列。 -->
+    <el-card v-else v-loading="loading" class="album-list">
+      <div
+        v-for="album in albums"
+        :key="album.id"
+        class="album-row"
+        @click="openImages(album)"
+      >
+        <div class="album-row__title">
+          <span class="album-row__name">{{ albumName(album) }}</span>
+          <el-tag v-if="album.is_default" size="small" effect="plain">
+            {{ t('albums.isDefault') }}
+          </el-tag>
+          <el-tag v-if="album.is_system" size="small" type="info" effect="plain">
+            {{ t('albums.isSystem') }}
+          </el-tag>
+          <el-tag v-if="album.role === 'shared'" size="small" type="warning" effect="plain">
+            {{ t('albums.sharedByOthers') }}
+          </el-tag>
+          <el-tag v-if="site.plazaEnabled && album.plaza" size="small" type="success" effect="plain">
+            {{ t('albums.published') }}
+          </el-tag>
+        </div>
+        <p v-if="album.description" class="album-row__desc">{{ album.description }}</p>
+        <div class="album-row__foot">
+          <div class="album-row__meta">
+            <span>{{ visibilityText(album.visibility) }}</span>
+            <span>{{ t('albums.count', { n: album.image_count || 0 }) }}</span>
+            <span>{{ formatTime(album.created_at) }}</span>
+          </div>
+          <div class="album-row__actions">
+            <el-button
+              v-if="canShare(album)"
+              link
+              type="primary"
+              @click.stop="openShares(album)"
+            >
+              {{ t('albums.share') }}
+            </el-button>
+            <el-button
+              link
+              type="primary"
+              :disabled="album.is_system"
+              @click.stop="openEdit(album)"
+            >
+              {{ t('common.edit') }}
+            </el-button>
+            <el-button
+              link
+              type="danger"
+              :disabled="album.is_default || album.is_system"
+              @click.stop="remove(album)"
+            >
+              {{ t('common.delete') }}
+            </el-button>
+          </div>
+        </div>
+      </div>
+      <el-empty
+        v-if="!albums.length && !loading"
+        :description="t('albums.empty')"
+        :image-size="60"
+      />
     </el-card>
 
     <el-dialog

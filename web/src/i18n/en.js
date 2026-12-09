@@ -509,6 +509,7 @@ export default {
     addFailed: 'Failed to add',
     addedAt: 'Added at',
     createTitle: 'New album',
+    count: '{n} images',
     deleteConfirm: 'Delete the album "{name}"?',
     deleteFailed: 'Delete failed (an album must be empty before deleting)',
     deleteTitle: 'Delete album',

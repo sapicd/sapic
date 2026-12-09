@@ -557,19 +557,24 @@ onBeforeUnmount(() => {
         />
         <el-image v-else class="upload-result__thumb" :src="item.src" fit="cover" />
         <div class="upload-result__body">
-          <div class="upload-result__name">{{ item.filename }}</div>
-          <div class="upload-result__link">{{ absolute(item.src) }}</div>
+          <div class="upload-result__name" :title="item.filename">{{ item.filename }}</div>
+          <div class="upload-result__link" :title="absolute(item.src)">
+            {{ absolute(item.src) }}
+          </div>
         </div>
-        <el-button type="primary" plain size="small" @click="copy(absolute(item.src))">
-          {{ t('common.copyLink') }}
-        </el-button>
-        <el-button
-          size="small"
-          text
-          @click="router.push({ name: 'image-detail', params: { sha: item.sha } })"
-        >
-          {{ t('upload.detail') }}
-        </el-button>
+        <!--: 两个按钮单独成块：窄屏折行时才能整块落到链接下方并靠右，不至于夹在链接后面把链接挤断。 -->
+        <div class="upload-result__actions">
+          <el-button type="primary" plain size="small" @click="copy(absolute(item.src))">
+            {{ t('common.copyLink') }}
+          </el-button>
+          <el-button
+            size="small"
+            text
+            @click="router.push({ name: 'image-detail', params: { sha: item.sha } })"
+          >
+            {{ t('upload.detail') }}
+          </el-button>
+        </div>
       </div>
     </div>
 
