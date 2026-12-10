@@ -13,14 +13,18 @@ and address one object. It never decides *where* an upload goes.
 from __future__ import annotations
 
 import logging
+import posixpath
 from pathlib import Path
 
 import requests
 from flask import current_app
 from peewee import IntegrityError
 
+from ..basis.db import db
 from ..basis.errors import ApiError, ErrorCode
 from ..models import Image, StorageBackend, UploadTicket
+from ..models.base import now
+from ..models.image import STATUS_DELETED
 from ..models.storage import (
     SCOPE_SYSTEM,
     STATE_FAILED,
@@ -46,6 +50,11 @@ DEFAULT_PRIORITY = 100
 PRIORITY_STEP = 10
 #: Lifetime of a temporary read address handed out by ``upimg_url``.
 READ_URL_EXPIRES = 300
+#: Images copied per batch by ``migrate_storage``; also the page size of the
+#: id cursor, so one huge backend never loads its rows into memory at once.
+MIGRATE_BATCH = 50
+#: Failures quoted by the CLI before it stops collecting details.
+MIGRATE_MAX_ERRORS = 200
 
 
 def ensure_default_backend() -> StorageBackend:
@@ -391,8 +400,16 @@ def enabled_backend_dicts() -> list[dict]:
 
 
 def _image_count(row: StorageBackend) -> int:
-    """Images currently stored on this backend."""
-    return Image.select().where(Image.backend_id == row.id).count()
+    """Images still stored on this backend.
+
+    Soft-deleted rows keep their ``backend_id`` but their object is already
+    gone, so counting them would keep a drained backend locked forever.
+    """
+    return (
+        Image.select()
+        .where((Image.backend_id == row.id) & (Image.status != STATUS_DELETED))
+        .count()
+    )
 
 
 def _required_missing(manifest: dict, config: dict) -> list[str]:
@@ -765,7 +782,18 @@ def delete_object(image) -> bool:
     backend = backend_row(image)
     if backend is None:
         return True
-    key = image.object_key or ""
+    return delete_object_from(image, backend)
+
+
+def delete_object_from(
+    image, backend: StorageBackend, object_key: str | None = None
+) -> bool:
+    """Delete one object on ``backend``; shared references keep the bytes.
+
+    ``object_key`` defaults to the image's current key. Migration passes the
+    source key explicitly, because the row may already point at the target.
+    """
+    key = (image.object_key or "") if object_key is None else object_key
     #: Content-hash names may put two images on one object of the same backend.
     #: Only the last reference may remove the bytes.
     if key and Image.select().where(
@@ -773,11 +801,12 @@ def delete_object(image) -> bool:
         & (Image.object_key == key)
         & (Image.id != image.id)
         & (Image.store_state == STATE_OK)
+        & (Image.status != STATUS_DELETED)
     ).exists():
         return True
     runtime = driver_backend(_as_dict(backend))
     result = {
-        "path": image.object_key,
+        "path": key,
         "size": image.size,
         "etag": image.etag,
     }
@@ -796,7 +825,7 @@ def delete_object(image) -> bool:
         detail = results[0].get("message") if results else "no storage driver"
         logger.warning(
             "delete %s on backend %s failed: %s",
-            image.object_key,
+            key,
             backend.name,
             detail,
         )
@@ -844,3 +873,166 @@ def read_object(image) -> bytes | None:
     if signed is not None:
         return _read_bytes(signed["url"], signed.get("headers"))
     return None
+
+
+def resolve_backend_ref(ref) -> StorageBackend:
+    """Resolve a CLI argument (numeric id or unique name) to a backend row."""
+    text = str(ref or "").strip()
+    if not text:
+        raise ApiError("backend is required", ErrorCode.PARAM_ERROR)
+    row = None
+    if text.isdigit():
+        row = StorageBackend.get_or_none(StorageBackend.id == int(text))
+    if row is None:
+        row = StorageBackend.get_or_none(StorageBackend.name == text)
+    if row is None or row.scope not in SYSTEM_SCOPES:
+        raise ApiError("backend not found: %s" % text, ErrorCode.NOT_FOUND, 404)
+    return row
+
+
+def migratable_images(source: StorageBackend):
+    """Live, stored images still living on ``source`` (migration candidates)."""
+    return Image.select().where(
+        (Image.backend_id == source.id)
+        & (Image.store_state == STATE_OK)
+        & (Image.status != STATUS_DELETED)
+        & (Image.source_url.is_null(True))
+    )
+
+
+def _assert_migration_target(target: StorageBackend) -> None:
+    """Refuse a target that cannot accept writes right now."""
+    if target.scope not in SYSTEM_SCOPES:
+        raise ApiError("target backend is not a system backend", ErrorCode.PARAM_ERROR)
+    if not target.enabled:
+        raise ApiError("target backend is disabled", ErrorCode.CONFLICT, 409)
+    hook = get_hook_manager().get(target.hook_name)
+    if hook is None or not ext.is_driver(hook.module):
+        raise ApiError(
+            "target backend has no usable storage driver", ErrorCode.PARAM_ERROR
+        )
+
+
+def migrate_storage(
+    source: StorageBackend,
+    target: StorageBackend,
+    copy_only: bool = False,
+    keep_source: bool = False,
+    limit: int = 0,
+    batch: int = MIGRATE_BATCH,
+    progress=None,
+) -> dict:
+    """Move stored objects from one backend to another, batch by batch.
+
+    The default is a full switch: every object is read from ``source``, written
+    to ``target`` and then the ``images`` row is repointed inside a transaction
+    (``backend_id`` / ``object_key`` / object metadata). Only after that does the
+    source object get deleted, so an interrupted run never loses the last copy.
+    Re-running is safe: rows already on the target no longer match the source
+    filter, and a failed image keeps its source row for the next run.
+
+    ``copy_only`` writes the objects to the target but leaves the rows and the
+    source objects untouched (a dry run that costs bandwidth); ``keep_source``
+    repoints the rows and keeps the old objects, reporting them as orphans for a
+    manual cleanup.
+
+    The image sha never changes, so ``/raw/<sha>`` and published direct links
+    stay valid regardless of where the bytes end up.
+    """
+    if source.id == target.id:
+        raise ApiError("source and target must differ", ErrorCode.PARAM_ERROR)
+    _assert_migration_target(target)
+    target_dict = _as_dict(target)
+    report = {
+        "scanned": 0,
+        "migrated": 0,
+        "copied": 0,
+        "skipped": 0,
+        "failed": 0,
+        "errors": [],
+        "orphans": [],
+    }
+    cursor = 0
+    while True:
+        if limit and report["scanned"] >= limit:
+            break
+        size = batch if not limit else min(batch, limit - report["scanned"])
+        rows = list(
+            migratable_images(source)
+            .where(Image.id > cursor)
+            .order_by(Image.id)
+            .limit(size)
+        )
+        if not rows:
+            break
+        for image in rows:
+            cursor = image.id
+            report["scanned"] += 1
+            old_key = image.object_key or ""
+            data = read_object(image)
+            if data is None:
+                _record_migration_failure(
+                    report, image.sha, "cannot read source object"
+                )
+                continue
+            saved = save_object(
+                target_dict,
+                image.sha,
+                posixpath.basename(old_key) or image.filename,
+                data,
+                posixpath.dirname(old_key),
+            )
+            if saved.get("code") != 0:
+                _record_migration_failure(
+                    report,
+                    image.sha,
+                    saved.get("message") or saved.get("msg") or "save failed",
+                )
+                continue
+            if copy_only:
+                report["copied"] += 1
+                continue
+            new_key = saved.get("path") or ""
+            #: 迁移期间用户可能删了这张图或把它挪去了别处：只在行仍指向源后端时
+            #: 才切换，否则删掉刚写入的副本，避免留下无人引用的对象。
+            changed = (
+                Image.update(
+                    backend_id=target.id,
+                    object_key=new_key,
+                    object_url=saved.get("src"),
+                    size=saved.get("size") or len(data),
+                    etag=saved.get("etag"),
+                    updated_at=now(),
+                )
+                .where(
+                    (Image.id == image.id)
+                    & (Image.backend_id == source.id)
+                    & (Image.status != STATUS_DELETED)
+                )
+                .execute()
+            )
+            if not changed:
+                delete_object_from(image, target, new_key)
+                report["skipped"] += 1
+                continue
+            report["migrated"] += 1
+            if keep_source:
+                report["orphans"].append(old_key)
+            elif not delete_object_from(image, source, old_key):
+                #: 行已经指向目标，图本身可用；源对象删不掉只留一条可清理的提示。
+                report["orphans"].append(old_key)
+                _record_migration_failure(
+                    report, image.sha, "cannot delete source object"
+                )
+        if progress is not None:
+            progress(dict(report, errors=list(report["errors"])))
+    return report
+
+
+def _record_migration_failure(report: dict, sha: str, message: str) -> None:
+    """Count one failure and keep a bounded error list for the CLI output."""
+    report["failed"] += 1
+    if len(report["errors"]) < MIGRATE_MAX_ERRORS:
+        report["errors"].append("%s: %s" % (sha, message))
+    elif len(report["errors"]) == MIGRATE_MAX_ERRORS:
+        report["errors"].append("... more errors suppressed")

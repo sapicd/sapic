@@ -690,6 +690,13 @@ function absolute(url) {
   return new URL(url, window.location.origin).toString()
 }
 
+//: 卡片取址：瀑布流列宽约 300px，是五列网格（约 190px）的一倍半，后端的
+//: 400px 缩略图在 2x 屏上被放大后发虚，所以瀑布流直接吃原图；网格继续用缩略图。
+//: 视频的 thumb 恒为空，两种视图取到的都是原图。
+function cardSrc(item) {
+  return viewMode.value === 'masonry' ? item.src : item.thumb || item.src
+}
+
 //: 瀑布流下卡片高度是提前算好写死的，图片必须按同一比例撑开才不会互相压住。
 function mediaStyle(item) {
   if (viewMode.value !== 'masonry') return {}
@@ -948,7 +955,7 @@ onBeforeUnmount(() => {
           >
             <video
               v-if="item.is_video"
-              :src="item.thumb || item.src"
+              :src="cardSrc(item)"
               muted
               playsinline
               preload="none"
@@ -956,7 +963,7 @@ onBeforeUnmount(() => {
             />
             <img
               v-else
-              :src="item.thumb || item.src"
+              :src="cardSrc(item)"
               :alt="item.title || item.filename"
               loading="lazy"
               decoding="async"

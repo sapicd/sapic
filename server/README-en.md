@@ -59,6 +59,8 @@ flask sa create-admin -u admin -p 123456
 flask sa purge-expired    # purge expired images manually (requests also sweep them, throttled)
 flask sa review-pending   # run one moderation scan (needs a moderator hook)
 flask sa scheduler        # foreground scheduler process (set sapic_scheduler=0 on the web side)
+flask sa migrate-storage --from local --to oss --dry-run
+                          # move stored images to another backend (drop --dry-run to apply)
 ```
 
 ## Running

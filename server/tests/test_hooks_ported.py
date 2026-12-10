@@ -250,6 +250,29 @@ def test_process_stream_skips_videos(monkeypatch):
     )
 
 
+def test_imgproc_skips_gif(app):
+    """GIFs pass through untouched, even when the suffix lies about the format."""
+    module = module_of(app, "imgproc")
+    if module.Image is None:
+        pytest.skip("Pillow is not installed")
+
+    source = BytesIO()
+    frames = [module.Image.new("RGB", (2, 2), color) for color in ("red", "blue")]
+    frames[0].save(source, "GIF", save_all=True, append_images=frames[1:])
+    payload = source.getvalue()
+
+    result = module.upimg_stream_processor(payload, ".gif", {"quality": 50})
+    assert result["code"] == 0
+    assert result["suffix"] == ".gif"
+    assert result["data"]["stream"] == payload
+
+    #: 后缀改成 .png 也不处理：判断看文件头，不看后缀。
+    renamed = module.upimg_stream_processor(payload, ".png", {"quality": 50})
+    assert renamed["code"] == 0
+    assert renamed["suffix"] == ".png"
+    assert renamed["data"]["stream"] == payload
+
+
 def test_imgproc_converts_a_png(app):
     module = module_of(app, "imgproc")
     if module.Image is None:

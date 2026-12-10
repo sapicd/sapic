@@ -11,7 +11,7 @@ from flask.cli import AppGroup, with_appcontext
 from werkzeug.security import generate_password_hash
 
 from .basis.db import db
-from .models import User
+from .models import Image, User
 from .models.base import now
 from .models.user import STATUS_NORMAL
 
@@ -132,6 +132,120 @@ def review_pending_command(limit):
         "reviewed %(scanned)d image(s): %(passed)d passed, %(blocked)d blocked, "
         "%(purged)d auto-purged, %(failed)d to retry" % counts
     )
+
+
+@sa_cli.command("migrate-storage")
+@click.option("--from", "source_ref", required=True, help="source backend name or id")
+@click.option("--to", "target_ref", required=True, help="target backend name or id")
+@click.option(
+    "--copy-only",
+    is_flag=True,
+    help="copy objects to the target only; rows and source objects stay untouched",
+)
+@click.option(
+    "--keep-source",
+    is_flag=True,
+    help="repoint rows but keep the old objects (reported as orphans)",
+)
+@click.option(
+    "--switch-upload",
+    is_flag=True,
+    help="point subsequent uploads at the target backend as well",
+)
+@click.option("--dry-run", is_flag=True, help="count what would move, write nothing")
+@click.option("-n", "--limit", default=0, show_default=True, help="max images (0 = all)")
+@click.option("-b", "--batch", default=50, show_default=True, help="images per batch")
+@with_appcontext
+def migrate_storage_command(
+    source_ref,
+    target_ref,
+    copy_only,
+    keep_source,
+    switch_upload,
+    dry_run,
+    limit,
+    batch,
+):
+    """Move stored objects from one backend to another.
+
+    Objects are read from the source, written to the target and only then is the
+    row repointed, so an interrupted run keeps the last copy. The image sha never
+    changes: ``/raw/<sha>`` and published links stay valid. Use ``--dry-run``
+    first, and ``--copy-only`` to verify a target before switching.
+    """
+    from .basis.errors import ApiError
+    from .libs.cache import invalidate_all_raw
+    from .libs.settings import set_setting
+    from .libs.storage import (
+        migrate_storage,
+        migratable_images,
+        resolve_backend_ref,
+    )
+
+    if db.is_closed():
+        db.connect()
+    try:
+        source = resolve_backend_ref(source_ref)
+        target = resolve_backend_ref(target_ref)
+        if source.id == target.id:
+            raise click.ClickException("source and target must differ")
+    except ApiError as exc:
+        raise click.ClickException(str(exc))
+
+    total = migratable_images(source).count()
+    click.echo(
+        "backend %s -> %s: %d image(s) on the source"
+        % (source.name, target.name, total)
+    )
+    if not total:
+        return
+    if dry_run:
+        for image in migratable_images(source).order_by(Image.id).limit(5):
+            click.echo("  would move %s" % (image.object_key or image.sha)[:120])
+        click.echo("dry run: nothing was moved")
+        return
+
+    def progress(snapshot):
+        click.echo(
+            "  %(scanned)d scanned, %(migrated)d moved, %(copied)d copied, "
+            "%(skipped)d skipped, %(failed)d failed" % snapshot
+        )
+
+    try:
+        report = migrate_storage(
+            source,
+            target,
+            copy_only=copy_only,
+            keep_source=keep_source,
+            limit=limit,
+            batch=batch,
+            progress=progress,
+        )
+    except ApiError as exc:
+        raise click.ClickException(str(exc))
+
+    click.echo(
+        "done: %(migrated)d moved, %(copied)d copied, %(skipped)d skipped, "
+        "%(failed)d failed" % report
+    )
+    if copy_only:
+        click.echo(
+            "copy-only: rows still point at %s; rerun without --copy-only to switch"
+            % source.name
+        )
+    for line in report["errors"][:20]:
+        click.echo("  ! %s" % line)
+    if report["orphans"]:
+        click.echo(
+            "%d source object(s) left in place, e.g. %s"
+            % (len(report["orphans"]), report["orphans"][0][:120])
+        )
+    if switch_upload:
+        set_setting("upload_backend_id", target.id)
+        click.echo("subsequent uploads now go to: %s" % target.name)
+    invalidate_all_raw()
+    if report["failed"]:
+        raise click.exceptions.Exit(1)
 
 
 @sa_cli.command("create-admin")

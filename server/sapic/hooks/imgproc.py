@@ -14,6 +14,8 @@ Capabilities (each has its own toggle):
   configurable opacity and size. A watermark that cannot be drawn (missing
   logo, font without CJK glyphs) returns the picture untouched instead of
   failing the upload.
+GIF images are never re-encoded: Pillow only keeps the frame it loaded, so any
+conversion or resize would silently destroy the animation.
 Disabled by default.
 """
 
@@ -36,6 +38,8 @@ __catalog__ = "processor"
 __state__ = "disabled"
 
 SUFFIXES = (".jpg", ".jpeg", ".png", ".webp", ".bmp", ".tiff", ".tif")
+#: GIF 的两种签名：动图不能重新编码，判断按文件头而不是后缀（改名很常见）。
+GIF_MAGICS = (b"GIF87a", b"GIF89a")
 DEFAULT_QUALITY = 100
 MIN_QUALITY = 1
 MAX_QUALITY = 100
@@ -489,6 +493,11 @@ def _apply_watermark(picture, config=None):
 
 
 def upimg_stream_processor(stream, suffix, config=None, **kwargs):
+    #: GIF 整类原样放行：Pillow 只加载第一帧，压缩、缩放、水印与转 WebP 都会让
+    #: 动图变静图。按文件头判断，后缀是 .png 的「改名 GIF」同样跳过。
+    if stream and stream[:6] in GIF_MAGICS:
+        return {"code": 0, "data": {"stream": stream}, "suffix": suffix}
+
     quality = _quality(config)
     convert_webp = _to_webp(config)
     do_resize = _resize_enabled(config)

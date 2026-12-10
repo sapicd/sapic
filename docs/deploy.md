@@ -359,6 +359,30 @@ systemctl restart sapic        # incremental migrations run at startup
 
 回滚：迁移幂等但不支持自动回退，回滚代码前先备份数据库；结构不兼容的版本需手工降级数据。
 
+### 更换存储后端
+
+后端只要还持有图片，就不能禁用或删除（接口返回 409），换存储前必须先把对象搬走。用
+`flask sa migrate-storage` 批量迁移：
+
+```bash
+cd /srv/sapic/server
+# 1. 先看有多少图、会搬哪几张（不写任何东西）
+../.venv/bin/flask sa migrate-storage --from local --to oss-main --dry-run
+# 2. 只复制到目标后端做验证（记录仍指向源，源对象保留）
+../.venv/bin/flask sa migrate-storage --from local --to oss-main --copy-only
+# 3. 正式切换：写目标 → 改记录 → 删源对象
+../.venv/bin/flask sa migrate-storage --from local --to oss-main --switch-upload
+```
+
+- `--from` / `--to` 填后端名或数字 id，后台「存储后端」页能看到；源后端可以是已禁用状态。
+- 分页执行、可重跑：中断后重新执行只会处理仍留在源后端的图，已切换的行不再匹配。
+- `-n/--limit` 限制单次张数、`-b/--batch` 控制每批大小，建议先在少量图上试跑。
+- `--keep-source` 切换记录但保留源对象（会列出需要手工清理的 key），适合观察几天再删。
+- 图片 `sha` 不变，`/raw/<sha>` 与已发布直链全程有效；迁移前建议暂停批量写入，并在结束前
+  不要改标签路由（`label_backend_map`），否则新图会继续落到旧后端。
+- `--switch-upload` 同时把「兜底上传存储」改到目标后端；标签路由需在后台自行调整。
+- 迁移完成后源后端图片数为 0，即可正常禁用或删除。
+
 ## 从 v1 升级
 
 数据迁移（Redis → 关系库、文件走存储驱动重传、保留原 `sha`）是独立的一次性操作，完整参数、
