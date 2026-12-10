@@ -1,5 +1,5 @@
 <script setup>
-import { computed, inject, ref } from 'vue'
+import { computed, inject, onUnmounted, ref, watch } from 'vue'
 
 import HookDataTable from './HookDataTable.vue'
 import NodeField from './NodeField.vue'
@@ -95,6 +95,10 @@ async function onRowAction(action) {
 //: （页脚放收款码这类场景，缩略图会把布局挤变形）。同时给了 href 也只弹图。
 const viewerSrc = ref('')
 
+//: 光箱是 teleport 到 body 的，节点树里的类名到不了它身上；用一个 body 标记类
+//: 给样式表一个作用域，把这预览的图片限成码片大小（原图常是上千像素的方图）。
+const VIEWER_OPEN_CLASS = 'hook-viewer-open'
+
 function onLink(event) {
   if (!props.node.preview_src) return
   event.preventDefault()
@@ -104,6 +108,14 @@ function onLink(event) {
 function closeViewer() {
   viewerSrc.value = ''
 }
+
+watch(viewerSrc, (src) => {
+  document.body.classList.toggle(VIEWER_OPEN_CLASS, Boolean(src))
+})
+
+onUnmounted(() => {
+  document.body.classList.remove(VIEWER_OPEN_CLASS)
+})
 </script>
 
 <template>

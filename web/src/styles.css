@@ -1327,11 +1327,13 @@ a {
   margin: 0 0 12px;
 }
 
+/*: 连续的 ``link`` 节点是 inline-flex，没有水平间距会挤成「链接1链接2」；
+   左右对称留白既能分开相邻链接，又不会让整行居中时偏左。 */
 .node-link {
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  margin-bottom: 8px;
+  margin: 0 6px 8px;
 }
 
 .node-button {
@@ -1448,6 +1450,16 @@ a {
 /*: 带 preview_src 的文案同理：点击弹的是图片而不是跳转。 */
 .node-link.is-previewable {
   cursor: zoom-in;
+}
+
+/*: 文案触发的预览多是二维码、收款码这类方图，原图常是上千像素，宿主的
+   el-image-viewer 默认按 ``max-width/height: 100%`` 铺满屏幕，看着过大。
+   ``body.hook-viewer-open`` 是 NodeRenderer 在打开这种光箱时打的标记
+   （组件 teleport 到 body，节点上的类名够不着），只影响这一类预览，
+   上传图片详情的光箱不受影响；限制了尺寸仍可用滚轮放大。 */
+body.hook-viewer-open .el-image-viewer__img {
+  max-width: min(360px, 80vw) !important;
+  max-height: min(360px, 80vh) !important;
 }
 
 /* ============================================================
