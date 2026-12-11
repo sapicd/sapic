@@ -27,6 +27,16 @@ English version: [README-en.md](./README-en.md)。
 - **扩展**：钩子用声明式 JSON 描述后台界面，第三方包可在后台安装、启停、单后端独立配置。
 - **客户端接入**：PicGo / uPic / ShareX / uTools / Typora / 油猴脚本统一走 `POST /api/v2/upload` + PAT。
 
+## 截图
+
+| 上传首页 | 图片管理（移动端） |
+| --- | --- |
+| ![上传首页](./docs/images/sapic-index.png) | <img src="./docs/images/sapic-image.jpg" width="260" alt="图片管理（移动端）"> |
+
+| 账号设置 | 后台概览 |
+| --- | --- |
+| ![账号设置](./docs/images/sapic-setting.png) | ![后台概览](./docs/images/sapic-admin.png) |
+
 ## 快速开始
 
 ```bash

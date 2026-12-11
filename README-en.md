@@ -35,6 +35,16 @@ pip package can add a new object store or identity provider without touching the
 - **Clients**: PicGo / uPic / ShareX / uTools / Typora / a userscript all go through `POST /api/v2/upload`
   with a personal access token.
 
+## Screenshots
+
+| Upload page | Image library (mobile) |
+| --- | --- |
+| ![Upload page](./docs/images/sapic-index-en.png) | <img src="./docs/images/sapic-image-en.jpg" width="260" alt="Image library (mobile)"> |
+
+| Account settings | Admin overview |
+| --- | --- |
+| ![Account settings](./docs/images/sapic-setting-en.png) | ![Admin overview](./docs/images/sapic-admin-en.png) |
+
 ## Getting started
 
 ```bash
