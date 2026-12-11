@@ -68,6 +68,10 @@ export default {
         description: '如需登录，请重新点击「通过 OIDC 登录」。',
         title: '已取消 OIDC 授权',
       },
+      disabled: {
+        description: '本站已关闭账号注册，本次登录没有创建新账号；请向管理员申请账号。',
+        title: '本站已关闭账号注册',
+      },
       error: {
         description: '请重试；若持续失败，请联系管理员查看后端日志。',
         title: 'OIDC 登录失败',

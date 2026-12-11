@@ -111,7 +111,8 @@ const routes = [
     path: '/register',
     name: 'register',
     component: () => import('@/views/RegisterView.vue'),
-    meta: { guestOnly: true, title: 'auth.signUp' },
+    //: 后台关掉注册（或密码登录）后，直接输入地址也不该进得来。
+    meta: { guestOnly: true, requiresRegister: true, title: 'auth.signUp' },
   },
   {
     path: '/:pathMatch(.*)*',
@@ -138,6 +139,11 @@ router.beforeEach(async (to) => {
   //: 广场被后台关掉后，直接访问 /plaza 也退回首页。
   if (to.name === 'plaza' && !site.plazaEnabled) {
     return { name: 'upload' }
+  }
+  //: 注册入口同理：站点关闭注册或密码登录后，/register 退回登录页，
+  //: 后端的 allow_register 校验只是第二道防线。
+  if (to.meta.requiresRegister && (!site.allowRegister || !site.passwordLogin)) {
+    return { name: 'login' }
   }
   //: 后台对「未登录」与「非管理员」一律当作不存在：不跳登录页、也不提示无权限，
   //: 保持 URL 不变直接把内容渲染成 404，避免向未授权访问者暴露后台入口。

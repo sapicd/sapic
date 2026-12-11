@@ -2,6 +2,7 @@
 import io
 
 from sapic.libs.albums import default_album
+from sapic.libs.settings import set_setting
 from sapic.models import Image, User
 from sapic.views.auth import _safe_next
 
@@ -56,6 +57,18 @@ def test_register_login_session_logout(client):
 def test_duplicate_username(client):
     assert register(client).status_code == 201
     assert register(client, email="other@example.com").status_code == 409
+
+
+def test_registration_switch_blocks_new_accounts(app, client):
+    with app.app_context():
+        set_setting("allow_register", False)
+
+    response = register(client, username="bobby")
+    assert response.status_code == 403
+    assert response.get_json()["code"] == "FORBIDDEN"
+
+    with app.app_context():
+        assert User.get_or_none(User.username == "bobby") is None
 
 
 def test_wrong_password(client):

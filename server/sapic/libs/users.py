@@ -335,6 +335,7 @@ def resolve_oidc_user(
     email: str = "",
     email_verified: bool = False,
     status: int = STATUS_NORMAL,
+    allow_create: bool = True,
 ) -> User:
     """Find the local account for an OIDC identity, creating it when needed.
 
@@ -345,6 +346,10 @@ def resolve_oidc_user(
     An identity already bound wins; otherwise a provider-verified email may
     link the identity to an existing verified account; anything else becomes a
     brand new local account (the main sign-up path for provider users).
+
+    ``allow_create`` mirrors the site's registration switch: with it off, an
+    unknown identity is rejected instead of quietly creating an account, so
+    closing registration also closes this door.
     """
     issuer = normalize_issuer(issuer)
     subject = (subject or "").strip()[:255]
@@ -381,6 +386,11 @@ def resolve_oidc_user(
     if email and User.get_or_none(User.email == email):
         #: 邮箱已被本地账号占用时新建账号不抢这个地址，否则会撞唯一约束。
         email = None
+
+    #: 站点关闭注册后，未绑定过的身份不再自动建号：已存在的账号照常登录，
+    #: 新面孔只能由管理员创建后在设置页绑定。
+    if not allow_create:
+        raise ApiError("registration is disabled", ErrorCode.FORBIDDEN, 403)
 
     #: 新用户的正常入口：按 provider 信息建号，并立刻建好兜底相册。
     #: 账号名只取稳定标识（优先 provider 给的用户名，其次 subject/uid），

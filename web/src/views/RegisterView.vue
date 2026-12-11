@@ -36,7 +36,7 @@ async function submit() {
       </div>
       <p class="auth__subtitle">{{ t('auth.registerHint') }}</p>
       <el-alert
-        v-if="!site.passwordLogin"
+        v-if="!site.passwordLogin || !site.allowRegister"
         type="warning"
         :closable="false"
         show-icon
@@ -71,7 +71,7 @@ async function submit() {
           {{ t('auth.signUp') }}
         </el-button>
       </el-form>
-      <div v-if="site.passwordLogin" class="auth__footer">
+      <div class="auth__footer">
         {{ t('auth.haveAccount') }}
         <router-link :to="{ name: 'login' }"> {{ t('auth.signIn') }} </router-link>
       </div>

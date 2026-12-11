@@ -18,7 +18,15 @@ const loading = ref(false)
 
 //: OIDC 回调失败时会带 ?oidc=<flag> 回到登录页，这里给出可读的说明。
 //: 文案在词表的 ``auth.oidc.<flag>`` 下，flag 只做白名单校验。
-const OIDC_ERRORS = ['denied', 'unlinked', 'inactive', 'invalid', 'provider', 'error']
+const OIDC_ERRORS = [
+  'denied',
+  'disabled',
+  'unlinked',
+  'inactive',
+  'invalid',
+  'provider',
+  'error',
+]
 
 const oidcStatus = ref('')
 

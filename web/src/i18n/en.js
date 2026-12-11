@@ -69,6 +69,11 @@ export default {
         description: 'Click "Sign in with OIDC" again if you still want to sign in.',
         title: 'OIDC authorisation cancelled',
       },
+      disabled: {
+        description:
+          'Registration is closed on this site, so no new account was created. Ask the administrator for an account.',
+        title: 'Registration is disabled',
+      },
       error: {
         description: 'Try again; if it keeps failing, ask the administrator to check the server log.',
         title: 'OIDC sign-in failed',

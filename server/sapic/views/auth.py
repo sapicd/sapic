@@ -178,6 +178,7 @@ def login():
 _OIDC_FAILURES = (
     ("not linked", "unlinked"),
     ("not active", "inactive"),
+    ("registration is disabled", "disabled"),
     ("invalid oidc identity", "invalid"),
 )
 
@@ -363,6 +364,8 @@ def _oidc_finish(name: str, redirect_uri: str):
             email=identity["email"],
             email_verified=identity["email_verified"],
             status=STATUS_PENDING if review else STATUS_NORMAL,
+            #: 站点关闭注册时只放行已绑定/已存在邮箱的账号，不给新身份建号。
+            allow_create=bool(get_setting("allow_register", True)),
         )
     except ApiError as exc:
         logger.warning("oidc login rejected for %s: %s", name, exc.message)

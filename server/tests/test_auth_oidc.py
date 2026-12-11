@@ -372,6 +372,54 @@ def test_new_account_is_created_with_a_default_album(app, client, monkeypatch):
     assert [album["name"] for album in albums] == ["默认相册"]
 
 
+def test_closed_registration_does_not_create_oidc_accounts(
+    app, client, monkeypatch
+):
+    enable_hook(app)
+    with app.app_context():
+        set_setting("allow_register", False)
+    module = hook_module(app)
+    _, state = start_flow(client, monkeypatch, module)
+    identity(module, monkeypatch)
+
+    response = client.get(
+        "/api/v2/auth/oidc/callback?code=code-1&state=%s" % state
+    )
+
+    assert response.status_code == 302
+    assert response.headers["Location"] == "/login?oidc=disabled"
+    with app.app_context():
+        assert User.get_or_none(User.username == "alice") is None
+
+
+def test_closed_registration_still_lets_a_bound_account_in(
+    app, client, monkeypatch
+):
+    enable_hook(app)
+    with app.app_context():
+        resolve_oidc_user(
+            issuer=CONFIG["issuer"],
+            subject="u-1",
+            username="alice",
+            nickname="Alice",
+            email="alice@example.com",
+            email_verified=True,
+        )
+        set_setting("allow_register", False)
+    module = hook_module(app)
+    _, state = start_flow(client, monkeypatch, module)
+    identity(module, monkeypatch)
+
+    response = client.get(
+        "/api/v2/auth/oidc/callback?code=code-1&state=%s" % state
+    )
+
+    assert response.status_code == 302
+    assert response.headers["Location"] == "/albums"
+    session = client.get("/api/v2/auth/session").get_json()["data"]
+    assert session["authenticated"] is True
+
+
 def test_new_account_names_the_user_after_the_uid(app):
     with app.app_context():
         #: provider 只给昵称（会随改名变化）时，账号名取 uid（subject）。
