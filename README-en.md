@@ -113,7 +113,7 @@ so existing links keep working).
 
 ## Demo
 
-<https://sapicd.com>, test account `demo` / `123456` (please do not change the password).
+<https://sapicd.com>, test account `demo` / `123456`
 
 It is public: anonymous upload is disabled to keep junk out, registration is open, but please do not use it
 for anything beyond testing — images may be removed at any time.

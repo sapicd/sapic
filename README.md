@@ -101,7 +101,7 @@ docker compose up -d
 
 ## 演示站
 
-<https://sapicd.com>，测试账号 `demo` / `123456`（请勿修改密码）。
+<https://sapicd.com>，测试账号 `demo` / `123456`
 
 对外开放，为防止乱传已关闭匿名上传；随意注册，但不可用于非测试用途，图片保留删除权利。
 
