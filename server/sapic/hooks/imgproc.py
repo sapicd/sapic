@@ -31,13 +31,34 @@ except ImportError:  # pragma: no cover - optional dependency
     ImageDraw = None
     ImageFont = None
 
+try:
+    from pillow_heif import register_heif_opener
+except ImportError:  # pragma: no cover - optional dependency
+    register_heif_opener = None
+
+if register_heif_opener is not None:
+    #: HEIC/HEIF/AVIF 解码支持：系统相册导出的图片常被改名成 .jpg/.png 上传，
+    #: 不注册插件时 Pillow 会直接报 UnidentifiedImageError，导致转换被跳过。
+    register_heif_opener()
+
 __version__ = "0.4.0"
 __author__ = "blunt"
 __description__ = "图片内置处理器（压缩、转换格式、限制尺寸、水印）"
 __catalog__ = "processor"
 __state__ = "disabled"
 
-SUFFIXES = (".jpg", ".jpeg", ".png", ".webp", ".bmp", ".tiff", ".tif")
+SUFFIXES = (
+    ".jpg",
+    ".jpeg",
+    ".png",
+    ".webp",
+    ".bmp",
+    ".tiff",
+    ".tif",
+    ".heic",
+    ".heif",
+    ".avif",
+)
 #: GIF 的两种签名：动图不能重新编码，判断按文件头而不是后缀（改名很常见）。
 GIF_MAGICS = (b"GIF87a", b"GIF89a")
 DEFAULT_QUALITY = 100
@@ -89,6 +110,9 @@ _FORMAT_MAP = {
     ".bmp": ("PNG", ".png"),
     ".tiff": ("PNG", ".png"),
     ".tif": ("PNG", ".png"),
+    ".heic": ("HEIF", ".heic"),
+    ".heif": ("HEIF", ".heif"),
+    ".avif": ("AVIF", ".avif"),
 }
 
 
@@ -533,9 +557,10 @@ def upimg_stream_processor(stream, suffix, config=None, **kwargs):
                     target = target.convert("RGB")
 
             save_kwargs = {"format": fmt, "optimize": True}
-            if fmt in ("JPEG", "WEBP"):
+            if fmt in ("JPEG", "WEBP", "HEIF", "AVIF"):
                 save_kwargs["quality"] = quality
             target.save(buffer, **save_kwargs)
     except Exception as exc:
+        logger.warning("imgproc: failed to process %s image: %s", suffix, exc)
         return {"code": 1, "message": str(exc)}
     return {"code": 0, "data": {"stream": buffer.getvalue()}, "suffix": out_suffix}

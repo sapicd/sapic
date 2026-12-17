@@ -3,7 +3,7 @@
 #:   up2qiniu                         -> qiniu
 #:   up2upyun                         -> upyun
 #:   up2bitiful                       -> boto3
-#:   imgproc                          -> pillow
+#:   imgproc                          -> pillow、pillow-heif（HEIC/HEIF/AVIF 编解码）
 #: 第三方钩子（pip 安装的独立包）自带依赖，不靠这里。
 Flask==3.1.3
 #: 后台任务（到期图片清理、内容审核扫描）：进程内 APScheduler，
@@ -13,8 +13,13 @@ peewee==4.5.3
 psycopg[binary]==3.3.6
 PyMySQL==1.2.3
 PyJWT==2.15.1
-#: 13.0 起要求 Python >=3.11，而项目的下限是 3.10，所以停在 12.x。
-pillow==12.3.0
+#: Pillow 13 与 pillow-heif 1.9 都要求 Python >= 3.11；项目下限仍是 3.10，
+#: 所以按 Python 版本分两档：3.11+ 用新版，3.10 继续停在 12.x / 1.8.x。
+pillow==13.0.0; python_version >= "3.11"
+pillow==12.3.0; python_version < "3.11"
+#: imgproc 解码 / 编码 HEIC/HEIF/AVIF。
+pillow-heif==1.9.0; python_version >= "3.11"
+pillow-heif==1.8.1; python_version < "3.11"
 qiniu==7.15.0
 upyun==2.5.5
 #: 缤纷云 S4 官方 Python 接入方式就是 boto3（S3 协议）。

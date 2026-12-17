@@ -288,6 +288,48 @@ def test_imgproc_converts_a_png(app):
     assert result["data"]["stream"][:4] == b"RIFF"
 
 
+def test_imgproc_converts_mislabeled_heif(app):
+    """相册导出的 HEIC/HEIF 常被改名成 .png/.jpg 上传，按内容解码后转 WebP。"""
+    module = module_of(app, "imgproc")
+    if module.Image is None or module.register_heif_opener is None:
+        pytest.skip("Pillow / pillow-heif is not installed")
+
+    source = BytesIO()
+    module.Image.new("RGB", (2, 2), "red").save(source, "HEIF")
+    result = module.upimg_stream_processor(
+        source.getvalue(), ".png", {"to_webp": True, "quality": 75}
+    )
+
+    assert result["code"] == 0
+    assert result["suffix"] == ".webp"
+    assert result["data"]["stream"][:4] == b"RIFF"
+
+
+def test_imgproc_converts_heic_and_avif_suffixes(app):
+    module = module_of(app, "imgproc")
+    if module.Image is None or module.register_heif_opener is None:
+        pytest.skip("Pillow / pillow-heif is not installed")
+
+    for suffix, fmt in ((".heic", "HEIF"), (".avif", "AVIF")):
+        source = BytesIO()
+        module.Image.new("RGB", (2, 2), "red").save(source, fmt)
+        payload = source.getvalue()
+
+        result = module.upimg_stream_processor(
+            payload, suffix, {"to_webp": True, "quality": 75}
+        )
+        assert result["code"] == 0
+        assert result["suffix"] == ".webp"
+        assert result["data"]["stream"][:4] == b"RIFF"
+
+        #: to_webp 关闭且 quality<100 时按原格式重新编码。
+        kept = module.upimg_stream_processor(
+            payload, suffix, {"to_webp": False, "quality": 50}
+        )
+        assert kept["code"] == 0
+        assert kept["suffix"] == suffix
+
+
 def test_imgproc_passthrough_at_default_quality(app):
     module = module_of(app, "imgproc")
     if module.Image is None:

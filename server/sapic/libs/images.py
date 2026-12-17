@@ -83,6 +83,9 @@ IMAGE_EXTS = {
     ".bmp",
     ".ico",
     ".svg",
+    ".heic",
+    ".heif",
+    ".avif",
 }
 VIDEO_EXTS = {".mp4", ".webm", ".mov", ".m4v", ".avi"}
 
@@ -394,11 +397,21 @@ MIME_EXTS = {
     "image/svg+xml": ".svg",
     "image/x-icon": ".ico",
     "image/vnd.microsoft.icon": ".ico",
+    "image/heic": ".heic",
+    "image/heif": ".heif",
+    "image/avif": ".avif",
     "video/mp4": ".mp4",
     "video/webm": ".webm",
     "video/quicktime": ".mov",
     "video/x-m4v": ".m4v",
     "video/x-msvideo": ".avi",
+}
+
+#: HEIC/HEIF/AVIF 在部分 Python 与系统 mimetypes 里缺失，按后缀兜底。
+EXTRA_MIMES = {
+    ".heic": "image/heic",
+    ".heif": "image/heif",
+    ".avif": "image/avif",
 }
 
 
@@ -830,7 +843,11 @@ def process_stream(
         if new_suffix and new_suffix != suffix:
             filename = "%s%s" % (filename[: -len(suffix)], new_suffix)
             suffix = new_suffix
-            mime = guess_type(filename)[0] or mime
+            mime = (
+                guess_type(filename)[0]
+                or EXTRA_MIMES.get(suffix, "")
+                or mime
+            )
     return processed, filename, mime
 
 
@@ -1065,6 +1082,10 @@ def create_image(
         raise ApiError("empty file", ErrorCode.PARAM_ERROR)
     #: 尺寸取「实际落盘」的字节：imgproc 之类的处理器可能换掉格式。
     dimensions = image_size(stream, suffix)
+    if suffix in EXTRA_MIMES:
+        mime = EXTRA_MIMES[suffix]
+    elif not mime:
+        mime = guess_type(filename)[0] or ""
 
     sha = make_sha(filename)
     object_name = object_name_for(filename, stream, sha)
@@ -1192,8 +1213,13 @@ def create_external_image(
     name = secure_filename(filename or posix_basename(parsed.path))
     if not name:
         name = "external"
-    mime = guess_type(name)[0] or guess_type(parsed.path)[0] or ""
     suffix = splitext(name)[-1].lower()
+    mime = (
+        EXTRA_MIMES.get(suffix)
+        or guess_type(name)[0]
+        or guess_type(parsed.path)[0]
+        or ""
+    )
     #: 登记外链和本地上传同一口径：站点白名单之外的格式（默认含 SVG）不收录。
     allowed = allowed_suffixes()
     if allowed and suffix and suffix not in allowed:

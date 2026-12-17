@@ -4,7 +4,20 @@ import { api } from '@/api/client'
 
 const VIDEO_EXTS = ['mp4', 'webm', 'mov', 'm4v', 'avi']
 
-const DEFAULT_EXTS = ['jpg', 'jpeg', 'png', 'gif', 'webp', 'bmp', 'ico', 'svg', ...VIDEO_EXTS]
+const DEFAULT_EXTS = [
+  'jpg',
+  'jpeg',
+  'png',
+  'gif',
+  'webp',
+  'bmp',
+  'ico',
+  'svg',
+  'heic',
+  'heif',
+  'avif',
+  ...VIDEO_EXTS,
+]
 
 //: 已知后缀 → MIME。accept 用 MIME 而不是 `.jpg` 这类扩展名列表，手机点上传框才会进
 //: 系统相册；只给扩展名时 Android 常把它当成「文件」选择器，只能从文件管理里翻。
@@ -12,6 +25,8 @@ const MIME_BY_EXT = {
   avif: 'image/avif',
   bmp: 'image/bmp',
   gif: 'image/gif',
+  heic: 'image/heic',
+  heif: 'image/heif',
   ico: 'image/x-icon',
   jpeg: 'image/jpeg',
   jpg: 'image/jpeg',

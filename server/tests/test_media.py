@@ -58,11 +58,26 @@ def webp_bytes(width=320, height=240, exif=False, xmp=False) -> bytes:
     return b"RIFF" + struct.pack("<I", len(body)) + body
 
 
+def isobmff_bytes(width=1736, height=3086, brand=b"heic") -> bytes:
+    """Minimal HEIC/HEIF/AVIF container with one primary ``ispe`` property."""
+
+    def box(kind, payload):
+        return struct.pack(">I", len(payload) + 8) + kind + payload
+
+    ftyp = box(b"ftyp", brand + b"\x00\x00\x00\x00" + brand)
+    ispe = box(b"ispe", b"\x00\x00\x00\x00" + struct.pack(">II", width, height))
+    iprp = box(b"iprp", box(b"ipco", ispe))
+    meta = box(b"meta", b"\x00\x00\x00\x00" + iprp)
+    return ftyp + meta
+
+
 def test_image_size_reads_headers():
     assert image_size(jpeg_bytes(800, 600)) == (800, 600)
     assert image_size(png_bytes(640, 480)) == (640, 480)
     assert image_size(b"GIF89a" + struct.pack("<HH", 12, 34) + b"\x00\x00\x00") == (12, 34)
     assert image_size(webp_bytes(320, 240)) == (320, 240)
+    assert image_size(isobmff_bytes(1200, 900)) == (1200, 900)
+    assert image_size(isobmff_bytes(1200, 900, brand=b"avif")) == (1200, 900)
 
 
 def test_image_size_tolerates_garbage():
@@ -70,6 +85,8 @@ def test_image_size_tolerates_garbage():
     assert image_size(b"not an image at all") is None
     #: 截断的 PNG 只有签名，头部不完整。
     assert image_size(PNG_MAGIC + b"\x00\x00") is None
+    #: 没有 meta/ipco 的 ISO BMFF（或截断）不返回尺寸。
+    assert image_size(isobmff_bytes(10, 20)[:40]) is None
 
 
 def test_strip_jpeg_removes_exif_and_xmp():
@@ -125,6 +142,24 @@ def register_and_login(client):
         json={"username": "alice", "password": "secret123"},
     )
     return response.get_json()["data"]["csrf"]
+
+
+def test_upload_accepts_heic_and_records_dimensions(app, client):
+    csrf = register_and_login(client)
+    payload = isobmff_bytes(1200, 900)
+    response = client.post(
+        "/api/v2/upload",
+        data={"file": (io.BytesIO(payload), "photo.heic", "image/heic")},
+        content_type="multipart/form-data",
+        headers={"X-CSRF-Token": csrf},
+    )
+    assert response.status_code == 201, response.get_json()
+    image = response.get_json()["data"]["image"]
+    assert (image["width"], image["height"]) == (1200, 900)
+
+    with app.app_context():
+        row = Image.get(Image.sha == image["sha"])
+        assert row.mime == "image/heic"
 
 
 def test_upload_records_size_and_strips_metadata(app, client):

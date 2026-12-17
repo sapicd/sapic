@@ -18,6 +18,22 @@ PNG_MAGIC = b"\x89PNG\r\n\x1a\n"
 JPEG_MAGIC = b"\xff\xd8"
 GIF_MAGICS = (b"GIF87a", b"GIF89a")
 
+#: HEIC/HEIF/AVIF 容器（ISO BMFF）的常见 ftyp major brand。
+_ISOBMFF_BRANDS = {
+    b"heic",
+    b"heix",
+    b"hevc",
+    b"hevx",
+    b"heim",
+    b"heis",
+    b"hevm",
+    b"hevs",
+    b"mif1",
+    b"msf1",
+    b"avif",
+    b"avis",
+}
+
 #: JPEG APP1 payloads that only carry capture metadata (EXIF / XMP).
 _JPEG_METADATA_PREFIXES = (
     b"Exif\x00\x00",
@@ -46,6 +62,8 @@ def image_size(stream: bytes, suffix: str = "") -> tuple[int, int] | None:
             return _gif_size(stream)
         if stream[:4] == b"RIFF" and stream[8:12] == b"WEBP":
             return _webp_size(stream)
+        if stream[4:8] == b"ftyp":
+            return _isobmff_size(stream)
     except (IndexError, struct.error, ValueError):
         return None
     return None
@@ -140,6 +158,69 @@ def _webp_size(stream: bytes) -> tuple[int, int] | None:
                 bits = struct.unpack("<I", stream[data + 1:data + 5])[0]
                 return ((bits & 0x3FFF) + 1, ((bits >> 14) & 0x3FFF) + 1)
         index = data + size + (size & 1)
+    return None
+
+
+def _boxes(data: bytes, start: int, end: int):
+    """Yield ``(type, payload_start, box_end)`` for the boxes in ``[start, end)``."""
+    index = start
+    while index + 8 <= end:
+        size = struct.unpack(">I", data[index:index + 4])[0]
+        box_type = data[index + 4:index + 8]
+        header = 8
+        if size == 1:
+            #: 64-bit size field for boxes above 4 GiB.
+            if index + 16 > end:
+                return
+            size = struct.unpack(">Q", data[index + 8:index + 16])[0]
+            header = 16
+        elif size == 0:
+            #: Size 0 means "until the end of the enclosing container".
+            size = end - index
+        if size < header or index + size > end:
+            return
+        yield box_type, index + header, index + size
+        index += size
+
+
+def _isobmff_size(stream: bytes) -> tuple[int, int] | None:
+    """Dimensions of a HEIC/HEIF/AVIF image from ``meta/iprp/ipco/ispe``.
+
+    Only the primary ``ispe`` is read; no pixel decoding is needed, which keeps
+    the dependency-free promise of this module even for HEIF uploads.
+    """
+    if len(stream) < 12 or stream[4:8] != b"ftyp":
+        return None
+    if stream[8:12].lower() not in _ISOBMFF_BRANDS:
+        return None
+
+    meta = None
+    for box_type, payload, end in _boxes(stream, 0, len(stream)):
+        if box_type == b"meta":
+            #: ``meta`` is a FullBox: a 4-byte version/flags field precedes children.
+            meta = (payload + 4, end)
+            break
+    if meta is None:
+        return None
+
+    for box_type, payload, end in _boxes(stream, meta[0], meta[1]):
+        if box_type != b"iprp":
+            continue
+        for sub_type, sub_payload, sub_end in _boxes(stream, payload, end):
+            if sub_type != b"ipco":
+                continue
+            for item_type, item_payload, item_end in _boxes(
+                stream, sub_payload, sub_end
+            ):
+                if item_type != b"ispe" or item_payload + 12 > item_end:
+                    continue
+                #: ``ispe`` is a FullBox: version/flags(4), width(4), height(4).
+                width, height = struct.unpack(
+                    ">II", stream[item_payload + 4:item_payload + 12]
+                )
+                if width and height:
+                    return (width, height)
+            return None
     return None
 
 

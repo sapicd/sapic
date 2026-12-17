@@ -612,6 +612,21 @@ def _v026_user_sessions() -> None:
     db.create_tables([UserSession], safe=True)
 
 
+#: 旧版默认上传白名单（无 HEIC/HEIF/AVIF）；只对这个精确值做升级，尊重自定义列表。
+_OLD_UPLOAD_EXT = "jpg,jpeg,png,gif,webp,bmp,ico,mp4,webm,mov"
+_NEW_UPLOAD_EXT = "jpg,jpeg,png,gif,webp,bmp,ico,heic,heif,avif,mp4,webm,mov"
+
+
+def _v027_heif_upload_extensions() -> None:
+    """Add HEIC/HEIF/AVIF to stored upload allowlists still on the old default."""
+    row = Setting.get_or_none(Setting.key == "upload_allowed_ext")
+    if row is None or str(row.value or "").strip() != _OLD_UPLOAD_EXT:
+        return
+    row.value = _NEW_UPLOAD_EXT
+    row.updated_at = now()
+    row.save(only=[Setting.value, Setting.updated_at])
+
+
 MIGRATIONS = [
     (1, "initial", _v001_initial),
     (2, "album_ownership", _v002_album_ownership),
@@ -639,6 +654,7 @@ MIGRATIONS = [
     (24, "daily_stats", _v024_daily_stats),
     (25, "user_upload_quota", _v025_user_upload_quota),
     (26, "user_sessions", _v026_user_sessions),
+    (27, "heif_upload_extensions", _v027_heif_upload_extensions),
 ]
 
 
