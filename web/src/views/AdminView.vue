@@ -307,7 +307,10 @@ onUnmounted(() => window.removeEventListener('hashchange', onHashChange))
               />
             </el-form-item>
             <el-form-item :label="t('adminSite.allowedExt')">
-              <el-input v-model="form.upload_allowed_ext" placeholder="jpg,png,gif,webp,mp4" />
+              <el-input
+                v-model="form.upload_allowed_ext"
+                placeholder="jpg,jpeg,png,gif,webp,bmp,ico,heic,heif,avif,mp4,webm,mov"
+              />
             </el-form-item>
             <el-form-item :label="t('adminSite.filenameMode')">
               <el-select v-model="form.upload_filename_mode" style="width: 250px">
@@ -462,7 +465,7 @@ onUnmounted(() => window.removeEventListener('hashchange', onHashChange))
               </div>
             </el-form-item>
             <el-form-item :label="t('adminSite.linkMode')">
-              <el-select v-model="form.link_mode" style="width: 220px">
+              <el-select v-model="form.link_mode" style="width: 170px">
                 <el-option value="raw-proxy" :label="t('adminSite.linkModeRawProxy')" />
                 <el-option value="raw-jump" :label="t('adminSite.linkModeRawJump')" />
                 <el-option value="direct" :label="t('adminSite.linkModeDirect')" />
