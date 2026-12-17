@@ -35,6 +35,7 @@ def create_app(config: dict | None = None) -> Flask:
     from .libs.scheduler import init_app as init_scheduler
     from .libs.storage import sync_backends
     from .migrations import auto_upgrade
+    from .utils.web import get_client_ip
     from .views import register_blueprints
 
     app = Flask(__name__)
@@ -91,7 +92,7 @@ def create_app(config: dict | None = None) -> Flask:
                 "access denied: %s (path=%s, ip=%s, ua=%s)",
                 reason,
                 request.path,
-                request.remote_addr,
+                get_client_ip(),
                 request.headers.get("User-Agent", "")[:200],
             )
             from .basis.errors import ApiError, ErrorCode
