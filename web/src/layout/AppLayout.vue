@@ -1,5 +1,5 @@
 <script setup>
-import { computed, onMounted, onUnmounted, ref } from 'vue'
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 
 import HookSlot from '@/components/hook/HookSlot.vue'
@@ -19,7 +19,36 @@ const stuck = ref(false)
 const mobile = ref(false)
 //: 窄屏导航抽屉：桌面端导航常驻，移动端收进这个抽屉。
 const navOpen = ref(false)
-const announcementVisible = ref(true)
+//: 公告关闭状态按内容记录在 localStorage：同一内容不再弹出，后台改了公告才重新显示。
+const ANNOUNCEMENT_DISMISSED_KEY = 'site.announcement.dismissed'
+
+function readDismissedAnnouncement() {
+  try {
+    return localStorage.getItem(ANNOUNCEMENT_DISMISSED_KEY) || ''
+  } catch (error) {
+    return ''
+  }
+}
+
+const announcementVisible = ref(
+  Boolean(site.announcement) && readDismissedAnnouncement() !== site.announcement,
+)
+
+function dismissAnnouncement() {
+  try {
+    localStorage.setItem(ANNOUNCEMENT_DISMISSED_KEY, site.announcement)
+  } catch (error) {
+    //: 隐私模式下写不进去时只在本次页面隐藏。
+  }
+  announcementVisible.value = false
+}
+
+watch(
+  () => site.announcement,
+  (text) => {
+    announcementVisible.value = Boolean(text) && readDismissedAnnouncement() !== text
+  },
+)
 
 let viewport = null
 
@@ -191,7 +220,7 @@ async function onCommand(command) {
         type="info"
         show-icon
         :closable="true"
-        @close="announcementVisible = false"
+        @close="dismissAnnouncement"
       >
         <template #title>
           <RichText :text="site.announcement" />

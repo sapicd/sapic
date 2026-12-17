@@ -86,6 +86,27 @@ def test_edge_before_chrome():
     assert parsed["browser_version"] == "131"
 
 
+def test_firefox_android_skips_rv_token():
+    parsed = parse_user_agent(
+        "Mozilla/5.0 (Android 17; Mobile; rv:160.0) Gecko/160.0 Firefox/160.0"
+    )
+    assert parsed["type"] == "mobile"
+    assert parsed["os"] == "Android"
+    assert parsed["os_version"] == "17"
+    assert parsed["browser"] == "Firefox"
+    assert parsed["browser_version"] == "160"
+    assert parsed["model"] == ""
+
+
+def test_macos_version_with_dots():
+    parsed = parse_user_agent(
+        "Mozilla/5.0 (Macintosh; Intel Mac OS X 10.15; rv:132.0) Gecko/20100101 Firefox/132.0"
+    )
+    assert parsed["os"] == "macOS"
+    assert parsed["os_version"] == "10.15"
+    assert parsed["browser"] == "Firefox"
+
+
 def test_firefox_on_ubuntu():
     parsed = parse_user_agent(
         "Mozilla/5.0 (X11; Ubuntu; Linux x86_64; rv:132.0) Gecko/20100101 Firefox/132.0"

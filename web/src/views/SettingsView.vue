@@ -326,11 +326,83 @@ const sessions = ref([])
 const sessionsLoading = ref(false)
 const sessionsRevoking = ref(false)
 
+//: IP 归属地：异步查询，按 IP 缓存结果，避免每次刷新会话列表都重复请求。
+const IP_LOCATION_API = 'https://hub.saintic.com/openservice/ip/rest'
+const ipLocations = ref({})
+const ipLookupStarted = new Set()
+
+function classifyIp(ip) {
+  const text = String(ip || '').trim()
+  const match = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(text)
+  if (match) {
+    const octets = match.slice(1).map(Number)
+    if (octets.some((n) => n > 255)) return 'unknown'
+    const [a, b] = octets
+    if (
+      a === 0 ||
+      a === 10 ||
+      a === 127 ||
+      (a === 169 && b === 254) ||
+      (a === 172 && b >= 16 && b <= 31) ||
+      (a === 192 && b === 168) ||
+      a >= 224
+    ) {
+      return 'private'
+    }
+    return 'public'
+  }
+  const lower = text.toLowerCase()
+  if (
+    lower === '::1' ||
+    lower.startsWith('fc') ||
+    lower.startsWith('fd') ||
+    lower.startsWith('fe80:')
+  ) {
+    return 'private'
+  }
+  return 'unknown'
+}
+
+async function lookupIpLocation(ip) {
+  try {
+    const response = await fetch(`${IP_LOCATION_API}?ip=${encodeURIComponent(ip)}`)
+    const payload = await response.json()
+    if (!response.ok || !payload?.success || !payload.data) return
+    const { country, province, city } = payload.data
+    const text = [country, province, city].filter(Boolean).join(' ')
+    if (text) ipLocations.value = { ...ipLocations.value, [ip]: text }
+  } catch (error) {
+    //: 查询失败保持 '-'，不影响会话列表本身。
+  }
+}
+
+function locateSessions(items) {
+  for (const row of items) {
+    const ip = String(row.ip || '').trim()
+    if (!ip || ipLookupStarted.has(ip)) continue
+    const kind = classifyIp(ip)
+    if (kind === 'private') {
+      ipLookupStarted.add(ip)
+      ipLocations.value = { ...ipLocations.value, [ip]: t('settings.sessionLocationPrivate') }
+      continue
+    }
+    //: 接口只支持公网 IPv4，IPv6 或主机名直接留空。
+    if (kind !== 'public') continue
+    ipLookupStarted.add(ip)
+    lookupIpLocation(ip)
+  }
+}
+
+function locationText(ip) {
+  return ipLocations.value[String(ip || '').trim()] || '-'
+}
+
 async function loadSessions() {
   sessionsLoading.value = true
   try {
     const data = await api.get('/auth/sessions')
     sessions.value = data?.items || []
+    locateSessions(sessions.value)
   } catch (error) {
     ElMessage.error(errorMessage(error, t('settings.sessionsLoadFailed')))
   } finally {
@@ -367,30 +439,14 @@ function withVersion(name, version) {
   return version ? `${name} ${version}` : name
 }
 
-function deviceTypeLabel(type) {
-  const labels = {
-    desktop: t('settings.sessionTypeDesktop'),
-    mobile: t('settings.sessionTypeMobile'),
-    tablet: t('settings.sessionTypeTablet'),
-    bot: t('settings.sessionTypeBot'),
-  }
-  return labels[type] || ''
-}
-
 function deviceTitle(row) {
   const device = row.device || {}
-  if (!device.browser) return t('settings.sessionUnknownDevice')
-  return withVersion(device.browser, device.browser_version)
-}
-
-function deviceMeta(row) {
-  const device = row.device || {}
-  const parts = []
-  const os = withVersion(device.os, device.os_version)
-  if (os) parts.push(os)
-  if (device.model) parts.push(device.model)
-  const type = deviceTypeLabel(device.type)
-  if (type) parts.push(type)
+  const parts = [
+    withVersion(device.browser, device.browser_version),
+    withVersion(device.os, device.os_version),
+    device.model,
+  ].filter(Boolean)
+  if (!parts.length) return t('settings.sessionUnknownDevice')
   return parts.join(' · ')
 }
 
@@ -892,17 +948,15 @@ onMounted(() => {
                 placement="top"
                 :show-after="300"
               >
-                <div class="device-info">
-                  <div class="device-info__title">{{ deviceTitle(row) }}</div>
-                  <div v-if="deviceMeta(row)" class="device-info__meta">
-                    {{ deviceMeta(row) }}
-                  </div>
-                </div>
+                <div class="device-info">{{ deviceTitle(row) }}</div>
               </el-tooltip>
             </template>
           </el-table-column>
           <el-table-column :label="t('settings.sessionIp')" width="140">
             <template #default="{ row }">{{ row.ip || '-' }}</template>
+          </el-table-column>
+          <el-table-column :label="t('settings.sessionLocation')" min-width="160">
+            <template #default="{ row }">{{ locationText(row.ip) }}</template>
           </el-table-column>
           <el-table-column :label="t('settings.sessionLastSeen')" width="170">
             <template #default="{ row }">{{ formatTime(row.last_seen_at) }}</template>
@@ -1115,19 +1169,9 @@ onMounted(() => {
 }
 
 .device-info {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  min-width: 0;
-}
-
-.device-info__title {
-  overflow-wrap: anywhere;
-}
-
-.device-info__meta {
-  font-size: 12px;
-  color: var(--app-text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 </style>

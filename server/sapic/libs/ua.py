@@ -88,9 +88,9 @@ _WINDOWS_RE = re.compile(r"Windows NT ([\d.]+)")
 _WINDOWS_PHONE_RE = re.compile(r"Windows Phone(?: ([\d.]+))?")
 _ANDROID_RE = re.compile(r"Android\s*([\d.]+)?", re.I)
 _HARMONY_RE = re.compile(r"(?:HarmonyOS|OpenHarmony)\s*([\d.]+)?", re.I)
-_IOS_RE = re.compile(r"(?:CPU (?:iPhone )?OS|iPhone OS) ([\d_]+)")
+_IOS_RE = re.compile(r"(?:CPU (?:iPhone )?OS|iPhone OS) ([\d_.]+)")
 _CROS_RE = re.compile(r"CrOS \S+ ([\d.]+)")
-_MACOS_RE = re.compile(r"Mac OS X ([\d_]+)")
+_MACOS_RE = re.compile(r"Mac OS X ([\d_.]+)")
 
 #: Segments after ``Android <ver>;`` that are not device models.
 _ANDROID_SKIP = {"k", "wv", "mobile", "tablet", "linux", "harmonyos", "openharmony"}
@@ -203,7 +203,7 @@ def _android_model(ua: str) -> str:
         if not text:
             continue
         lower = text.lower()
-        if lower in _ANDROID_SKIP or lower.startswith("wv") or _LOCALE_RE.match(lower):
+        if lower in _ANDROID_SKIP or lower.startswith(("wv", "rv:")) or _LOCALE_RE.match(lower):
             continue
         if lower.startswith("harmonyos") or lower.startswith("openharmony"):
             continue
