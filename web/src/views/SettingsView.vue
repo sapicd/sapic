@@ -362,6 +362,38 @@ async function revokeOtherSessions() {
   }
 }
 
+function withVersion(name, version) {
+  if (!name) return ''
+  return version ? `${name} ${version}` : name
+}
+
+function deviceTypeLabel(type) {
+  const labels = {
+    desktop: t('settings.sessionTypeDesktop'),
+    mobile: t('settings.sessionTypeMobile'),
+    tablet: t('settings.sessionTypeTablet'),
+    bot: t('settings.sessionTypeBot'),
+  }
+  return labels[type] || ''
+}
+
+function deviceTitle(row) {
+  const device = row.device || {}
+  if (!device.browser) return t('settings.sessionUnknownDevice')
+  return withVersion(device.browser, device.browser_version)
+}
+
+function deviceMeta(row) {
+  const device = row.device || {}
+  const parts = []
+  const os = withVersion(device.os, device.os_version)
+  if (os) parts.push(os)
+  if (device.model) parts.push(device.model)
+  const type = deviceTypeLabel(device.type)
+  if (type) parts.push(type)
+  return parts.join(' · ')
+}
+
 watch(activeSection, (key) => {
   if (key === 'sessions') loadSessions()
   if (key === 'preferences' && !tokenAlbums.value.length) loadTokenAlbums()
@@ -852,9 +884,21 @@ onMounted(() => {
           </div>
         </template>
         <el-table v-loading="sessionsLoading" :data="sessions" size="small">
-          <el-table-column :label="t('settings.sessionDevice')" min-width="180">
+          <el-table-column :label="t('settings.sessionDevice')" min-width="200">
             <template #default="{ row }">
-              <div>{{ row.user_agent || t('settings.sessionUnknownDevice') }}</div>
+              <el-tooltip
+                :content="row.user_agent"
+                :disabled="!row.user_agent"
+                placement="top"
+                :show-after="300"
+              >
+                <div class="device-info">
+                  <div class="device-info__title">{{ deviceTitle(row) }}</div>
+                  <div v-if="deviceMeta(row)" class="device-info__meta">
+                    {{ deviceMeta(row) }}
+                  </div>
+                </div>
+              </el-tooltip>
             </template>
           </el-table-column>
           <el-table-column :label="t('settings.sessionIp')" width="140">
@@ -1069,4 +1113,21 @@ onMounted(() => {
 .identity-meta code {
   font-size: 12px;
 }
+
+.device-info {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.device-info__title {
+  overflow-wrap: anywhere;
+}
+
+.device-info__meta {
+  font-size: 12px;
+  color: var(--app-text-muted);
+}
+
 </style>

@@ -28,6 +28,7 @@ from ..utils.web import (
     get_cookie_state,
     set_cookie_state,
 )
+from .ua import parse_user_agent
 
 TOKEN_PREFIX = "sp_"
 SAFE_METHODS = ("GET", "HEAD", "OPTIONS")
@@ -143,6 +144,7 @@ def list_sessions(user: User) -> list[dict]:
             "id": row.id,
             "ip": row.ip,
             "user_agent": row.user_agent,
+            "device": parse_user_agent(row.user_agent),
             "created_at": row.created_at,
             "last_seen_at": row.last_seen_at,
             "current": row.sid == current,

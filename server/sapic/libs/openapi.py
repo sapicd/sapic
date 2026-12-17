@@ -406,7 +406,40 @@ OPERATIONS: dict[str, dict] = {
                         "properties": {
                             "id": _INT,
                             "ip": _STRING,
-                            "user_agent": _STRING,
+                            "user_agent": {"type": "string", "description": "原始 User-Agent"},
+                            "device": {
+                                "type": "object",
+                                "properties": {
+                                    "type": {
+                                        "type": "string",
+                                        "enum": [
+                                            "desktop",
+                                            "mobile",
+                                            "tablet",
+                                            "bot",
+                                            "unknown",
+                                        ],
+                                        "description": "设备类型：桌面 / 手机 / 平板 / 爬虫或脚本 / 未知",
+                                    },
+                                    "os": {"type": "string", "description": "操作系统"},
+                                    "os_version": {
+                                        "type": "string",
+                                        "description": "操作系统版本",
+                                    },
+                                    "browser": {
+                                        "type": "string",
+                                        "description": "浏览器或客户端名称",
+                                    },
+                                    "browser_version": {
+                                        "type": "string",
+                                        "description": "浏览器版本",
+                                    },
+                                    "model": {
+                                        "type": "string",
+                                        "description": "设备型号（能从 UA 提取时才有）",
+                                    },
+                                },
+                            },
                             "created_at": _TS,
                             "last_seen_at": _TS,
                             "current": _BOOL,
@@ -888,6 +921,15 @@ TRANSLATIONS_EN: dict[str, str] = {
     "会话标识": "Session id",
     "退出其他设备": "Sign out other devices",
     "退出指定设备": "Sign out a device",
+    "原始 User-Agent": "Raw User-Agent",
+    "设备类型：桌面 / 手机 / 平板 / 爬虫或脚本 / 未知": (
+        "Device type: desktop / mobile / tablet / bot (crawler or script) / unknown"
+    ),
+    "操作系统": "Operating system",
+    "操作系统版本": "Operating system version",
+    "浏览器或客户端名称": "Browser or client name",
+    "浏览器版本": "Browser version",
+    "设备型号（能从 UA 提取时才有）": "Device model (only when the UA exposes it)",
     "-2 已拒绝 / -1 待审核 / 0 已禁用 / 1 正常": (
         "-2 rejected / -1 pending review / 0 disabled / 1 active"
     ),

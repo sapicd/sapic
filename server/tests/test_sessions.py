@@ -74,6 +74,37 @@ def test_revoke_single_session(app, client):
     assert again.status_code == 404
 
 
+def test_session_list_includes_parsed_device(app, client):
+    ua = (
+        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
+        "(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+    )
+    client.post(
+        "/api/v2/auth/register",
+        json={
+            "username": "alice",
+            "password": "secret123",
+            "email": "alice@example.com",
+        },
+    )
+    response = client.post(
+        "/api/v2/auth/login",
+        json={"username": "alice", "password": "secret123"},
+        headers={"User-Agent": ua},
+    )
+    assert response.status_code == 200, response.get_json()
+
+    device = _items(client)[0]["device"]
+    assert device == {
+        "type": "desktop",
+        "os": "Windows",
+        "os_version": "10/11",
+        "browser": "Chrome",
+        "browser_version": "131",
+        "model": "",
+    }
+
+
 def test_logout_removes_session_row(app, client):
     register_and_login(client)
     assert len(_items(client)) == 1
