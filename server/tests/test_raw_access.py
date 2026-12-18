@@ -421,6 +421,26 @@ def test_raw_jump_never_redirects_private_images(app, client):
     assert response.data == b"raw-bytes"
 
 
+def test_raw_download_sets_attachment_with_original_filename(app, client):
+    """?download=1 以附件形式返回原图，并带上上传时的文件名。"""
+    csrf = register_and_login(client)
+    sha = upload(client, csrf, "photo.png")
+
+    response = client.get("/raw/%s?download=1" % sha)
+    assert response.status_code == 200
+    assert response.data == b"raw-bytes"
+    assert response.headers["Content-Disposition"] == (
+        "attachment; filename*=UTF-8''photo.png"
+    )
+
+    mark_private(app, sha)
+    private = client.get("/raw/%s?download=1" % sha)
+    assert private.status_code == 200
+    assert private.headers["Content-Disposition"] == (
+        "attachment; filename*=UTF-8''photo.png"
+    )
+
+
 def test_revoked_token_cannot_open_private_image(app, client):
     """令牌撤销后，带 URL 令牌的私有图立即重新变回 403。"""
     csrf = register_and_login(client)

@@ -161,6 +161,7 @@ def test_private_image_stays_behind_the_sapic_endpoint(app, client):
     cache = response.headers["Cache-Control"]
     assert "private" in cache
     assert "immutable" in cache
+    assert "max-age=604800" in cache
 
 
 def test_private_remote_backend_is_relayed_not_redirected(app, client, monkeypatch):
@@ -202,19 +203,25 @@ def test_local_backend_is_served_with_public_cache(app, client):
     cache = response.headers["Cache-Control"]
     assert "public" in cache
     assert "immutable" in cache
+    assert "max-age=604800" in cache
 
 
-def add_thumb_backend(app, tmp_path, suffix="?imageView2/2/w/400"):
+def add_thumb_backend(
+    app, tmp_path, suffix="?imageView2/2/w/400", video_suffix=""
+):
     """Make a backend with a CDN domain and suffix the default upload target."""
     with app.app_context():
+        config = {
+            "root": str(tmp_path / "cdn"),
+            "domain": "https://cdn.example.com",
+            "thumb_suffix": suffix,
+        }
+        if video_suffix:
+            config["video_thumb_suffix"] = video_suffix
         backend = StorageBackend.create(
             name="cdn-thumb",
             hook_name="up2local",
-            config={
-                "root": str(tmp_path / "cdn"),
-                "domain": "https://cdn.example.com",
-                "thumb_suffix": suffix,
-            },
+            config=config,
             scope="global",
             visibility="public",
             priority=1,
@@ -242,14 +249,19 @@ def test_listing_serves_thumbnails_from_the_backend_suffix(app, client, tmp_path
     assert detail["image"]["src"] == image["src"]
 
 
-def add_remote_backend(app, sha, url, thumb_suffix=""):
+def add_remote_backend(app, sha, url, thumb_suffix="", video_thumb_suffix=""):
     """Point an image at a public remote driver that declares a thumb suffix."""
     with app.app_context():
         image = Image.get(Image.sha == sha)
+        config = {}
+        if thumb_suffix:
+            config["thumb_suffix"] = thumb_suffix
+        if video_thumb_suffix:
+            config["video_thumb_suffix"] = video_thumb_suffix
         backend = StorageBackend.create(
             name="remote-thumb",
             hook_name="up2github",
-            config={"thumb_suffix": thumb_suffix} if thumb_suffix else {},
+            config=config,
             scope="global",
             visibility="public",
             priority=1,
@@ -332,6 +344,40 @@ def test_thumbnail_is_skipped_without_a_direct_link(app, client):
     assert listing["thumb"] is None
 
 
+def test_video_listing_uses_the_video_thumb_suffix(app, client, tmp_path):
+    use_direct_links(app)
+    add_thumb_backend(app, tmp_path, video_suffix="?vframe/jpg/offset/1/w/400")
+    csrf = register_and_login(client)
+
+    image = upload(client, csrf, filename="clip.mp4").get_json()["data"]["image"]
+    assert image["is_video"] is True
+    #: 上传响应与详情页只给原图，视频封面只在列表输出。
+    assert image["thumb"] is None
+
+    listing = client.get("/api/v2/images").get_json()["data"]["items"][0]
+    assert listing["src"].endswith(".mp4")
+    assert listing["thumb"] == listing["src"] + "?vframe/jpg/offset/1/w/400"
+    assert listing["tpl"]["URL"] == listing["src"]
+
+
+def test_raw_jump_mode_resolves_the_video_thumb_suffix(app, client):
+    use_redirect_mode(app)
+    csrf = register_and_login(client)
+    sha = upload(client, csrf, filename="clip.mp4").get_json()["data"]["image"]["sha"]
+    url = "https://raw.githubusercontent.com/u/r/main/clip.mp4"
+    add_remote_backend(
+        app, sha, url, video_thumb_suffix="?vframe/jpg/offset/1/w/400"
+    )
+
+    listing = client.get("/api/v2/images").get_json()["data"]["items"][0]
+    assert listing["src"] == "http://localhost/raw/%s" % sha
+    assert listing["thumb"] == "http://localhost/raw/%s?thumb=1" % sha
+
+    thumb = client.get("/raw/%s?thumb=1" % sha)
+    assert thumb.status_code == 302
+    assert thumb.headers["Location"] == url + "?vframe/jpg/offset/1/w/400"
+
+
 def test_private_and_video_images_have_no_thumbnail(app, client, tmp_path):
     use_direct_links(app)
     add_thumb_backend(app, tmp_path)
@@ -354,8 +400,34 @@ def test_private_and_video_images_have_no_thumbnail(app, client, tmp_path):
         image.save(only=[Image.visibility, Image.is_video])
 
     listing = client.get("/api/v2/images").get_json()["data"]["items"][0]
+    #: 后端只配了图片后缀：视频仍回退原视频，不会拼图片缩略图参数。
     assert listing["thumb"] is None
     assert listing["src"].startswith("https://cdn.example.com/")
+
+
+def test_download_forces_relay_and_keeps_original_filename(app, client, monkeypatch):
+    """下载原图不 302 到存储直链，并忽略 thumb 参数。"""
+    use_redirect_mode(app)
+    csrf = register_and_login(client)
+    sha = upload(client, csrf).get_json()["data"]["image"]["sha"]
+    url = "https://raw.githubusercontent.com/u/r/main/photo.png"
+    add_remote_backend(app, sha, url, "?imageView2/2/w/400")
+
+    seen = []
+
+    def fake_open(target, headers=None, allow_private=False):
+        seen.append(target)
+        return FakeRemote()
+
+    monkeypatch.setattr("sapic.views.public.open_remote", fake_open)
+
+    response = client.get("/raw/%s?download=1&thumb=1" % sha)
+    assert response.status_code == 200
+    assert "Location" not in response.headers
+    assert response.headers["Content-Disposition"] == (
+        "attachment; filename*=UTF-8''photo.png"
+    )
+    assert seen == [url]
 
 
 def test_thumb_suffix_normalises_the_query_marker():
@@ -368,7 +440,16 @@ def test_thumb_suffix_normalises_the_query_marker():
     assert thumb_suffix({"config": {"thumb_suffix": "x-oss-process=image/resize,w_400"}}) == (
         "?x-oss-process=image/resize,w_400"
     )
+    #: 视频只读 video_thumb_suffix，图片后缀不会套到视频上。
+    assert thumb_suffix(
+        {"config": {"video_thumb_suffix": "?vframe/jpg/offset/1/w/400"}},
+        True,
+    ) == "?vframe/jpg/offset/1/w/400"
+    assert thumb_suffix(
+        {"config": {"thumb_suffix": "?imageView2/2/w/400"}}, True
+    ) == ""
     #: 空白与引号会破坏 <img src>，一律忽略。
     assert thumb_suffix({"config": {"thumb_suffix": "?w=1 2"}}) == ""
+    assert thumb_suffix({"config": {"video_thumb_suffix": "?w=1 2"}}, True) == ""
     assert thumb_suffix({"config": {}}) == ""
     assert thumb_suffix({}) == ""

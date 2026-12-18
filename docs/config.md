@@ -24,6 +24,11 @@
 | `UPDATE_CHECK_URL` | `sapic_updatecheckurl` | 官方发布接口 | 版本检测数据源，置空即关闭（内网部署） |
 | `EXTERNAL_BASE_URL` | `sapic_external_base_url` | 空 | 给图片直链加前缀，空则按当前请求的域名补全 |
 | `REDIS_URL` | `sapic_redis_url` | 空 | `/raw` 解析缓存的可选 Redis（`redis://host:6379/0`）；空或连不上时自动降级为进程内缓存 |
+| `RAW_CACHE_ENABLED` | `sapic_raw_cache_enabled` | `true` | `/raw` 私有转发图的本机磁盘字节缓存开关 |
+| `RAW_CACHE_DIR` | `sapic_raw_cache_dir` | `<server>/data/cache/raw` | 缓存目录，相对路径按 `server/` 归一 |
+| `RAW_CACHE_BYTES` | `sapic_raw_cache_bytes` | `1073741824` | 缓存总容量上限（字节，默认 1 GiB），超限时淘汰最旧条目 |
+| `RAW_CACHE_FILE_BYTES` | `sapic_raw_cache_file_bytes` | `31457280` | 单个对象最大缓存字节（默认 30 MiB），超限只转发不缓存 |
+| `RAW_CACHE_TTL` | `sapic_raw_cache_ttl` | `604800` | 缓存保留秒数（默认 7 天） |
 | `SCHEDULER` | `sapic_scheduler` | `true` | 进程内跑后台任务（到期清理、审核扫描、演示账号改密）；多 worker 用文件锁选主，关掉后回到「请求时兜底清理」。容器镜像里 web 端固定 `0`，任务由 supervisor 拉起的 `flask sa scheduler` 进程负责 |
 | `SCHEDULER_PURGE_INTERVAL` | `sapic_scheduler_purge_interval` | `600` | 过期清理间隔（秒），最小 10 |
 | `SCHEDULER_REVIEW_INTERVAL` | `sapic_scheduler_review_interval` | `300` | 审核扫描间隔（秒），最小 10；没有启用的 `moderator` 钩子时这趟直接跳过 |

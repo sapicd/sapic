@@ -486,6 +486,7 @@ export default {
     deleteConfirm: 'Deleted images cannot be restored, continue?',
     dimensions: 'Dimensions',
     doNotPublish: 'Do not publish',
+    downloadOriginal: 'Download original',
     edit: 'Edit',
     expiresAt: 'Expires at',
     expirePlaceholder: 'Leave empty to keep it forever',
@@ -1265,6 +1266,10 @@ export default {
           hint: 'Image processing suffix, e.g. ?w=400&fmt=webp; leave empty to load originals in lists',
           label: 'Thumbnail suffix',
         },
+        video_thumb_suffix: {
+          hint: 'Video frame suffix, following Bitiful video processing syntax; leave empty to hide video covers in lists',
+          label: 'Video cover suffix',
+        },
       },
       title: 'Bitiful S4 storage',
     },
@@ -1371,6 +1376,10 @@ export default {
           hint: 'Image processing suffix, e.g. ?imageView2/2/w/400; leave empty to load originals in lists',
           label: 'Thumbnail suffix',
         },
+        video_thumb_suffix: {
+          hint: 'Video frame suffix, e.g. ?vframe/jpg/offset/1/w/400; leave empty to hide video covers in lists',
+          label: 'Video cover suffix',
+        },
       },
       title: 'Qiniu storage',
     },
@@ -1426,6 +1435,10 @@ export default {
         thumb_suffix: {
           hint: 'Image processing suffix, e.g. !/fw/400 or !/both/400x; leave empty to load originals in lists',
           label: 'Thumbnail suffix',
+        },
+        video_thumb_suffix: {
+          hint: 'Video frame suffix, following Upyun video processing syntax; leave empty to hide video covers in lists',
+          label: 'Video cover suffix',
         },
         username: {
           hint: 'Operator account with read, write and delete permissions',

@@ -28,6 +28,7 @@ import json
 import logging
 from os.path import splitext
 from pathlib import Path
+from urllib.parse import quote
 
 from flask import (
     Blueprint,
@@ -40,6 +41,7 @@ from flask import (
 
 from ..basis.common import as_bool
 from ..basis.errors import ApiError, ErrorCode
+from ..libs import rawcache
 from ..libs.auth import SCOPE_READ, current_user, require_scope
 from ..libs.cache import RAW_KEY, get_cache
 from ..libs.hotlink import HOTLINK_BLOCK, HOTLINK_PASS, hotlink_verdict
@@ -71,7 +73,7 @@ bp = Blueprint("public", __name__)
 def _guard_query_token(response):
     """A PAT in the URL must not outlive the token or reach a third party.
 
-    ``/raw`` otherwise caches objects for a year; caching a credential-bearing
+    ``/raw`` otherwise caches objects for 7 days; caching a credential-bearing
     URL would keep the bytes readable after the token is revoked. ``no-referrer``
     keeps the next request from carrying that URL in its ``Referer``.
     """
@@ -82,8 +84,9 @@ def _guard_query_token(response):
 
 
 #: Objects behind a sha URL never change; private ones may only live in the
-#: browser cache, never in a shared one.
-CACHE_SECONDS = 31536000
+#: browser cache, never in a shared one. Capped at 7 days: deletions and
+#: permission changes must not stay visible in an existing browser for a year.
+CACHE_SECONDS = 7 * 24 * 3600
 #: How long a resolved public target (local path / redirect) may be reused.
 #: Short on purpose: disabling a backend or deleting a file must take effect
 #: quickly even though invalidations also happen on write.
@@ -107,7 +110,7 @@ def _cached(response, public: bool, protected: bool = False,
 
 
 def _denied():
-    """Access rejection: ``/raw`` normally caches for a year, a 403 never does."""
+    """Access rejection: ``/raw`` normally caches for 7 days, a 403 never does."""
     response = Response(status=403, content_type="text/plain; charset=utf-8")
     response.headers["Cache-Control"] = "no-store"
     return response
@@ -142,6 +145,17 @@ def _as_download(response):
     """
     response.headers["Content-Type"] = "application/octet-stream"
     response.headers["Content-Disposition"] = "attachment"
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    return response
+
+
+def _attachment(response, filename: str):
+    """Save the original bytes with the uploaded filename (``?download=1``)."""
+    name = (filename or "download").replace("\\", "_").replace("/", "_")
+    name = name.replace("\r", "").replace("\n", "")
+    response.headers["Content-Disposition"] = (
+        "attachment; filename*=UTF-8''%s" % quote(name, safe="")
+    )
     response.headers["X-Content-Type-Options"] = "nosniff"
     return response
 
@@ -273,7 +287,7 @@ def _targets(row, redirect: bool, thumb: bool):
     direct = public_src(row)
     if direct is not None:
         if thumb:
-            direct = direct + thumb_suffix(backend)
+            direct = direct + thumb_suffix(backend, bool(row.is_video))
         yield {"kind": "redirect" if redirect else "relay", "url": direct}
         return
     signed = object_url(row)
@@ -285,7 +299,8 @@ def _targets(row, redirect: bool, thumb: bool):
         }
 
 
-def _serve_target(target: dict, row, svg: bool, public: bool, protected: bool):
+def _serve_target(target: dict, row, svg: bool, public: bool, protected: bool,
+                  cache_ctx: dict | None = None):
     kind = target.get("kind")
     if kind == "local":
         path = target.get("path") or ""
@@ -297,13 +312,46 @@ def _serve_target(target: dict, row, svg: bool, public: bool, protected: bool):
     if kind == "redirect":
         return _redirect(target["url"])
     if kind == "relay":
+        cacheable = bool(cache_ctx and cache_ctx.get("eligible"))
+        if cacheable:
+            hit = rawcache.lookup(
+                row,
+                cache_ctx.get("backend"),
+                cache_ctx.get("thumb", False),
+            )
+            if hit is not None:
+                path, content_type = hit
+                mimetype = (
+                    content_type
+                    or row.mime
+                    or "application/octet-stream"
+                ).split(";")[0].strip()
+                cached = _served(
+                    send_file(path, mimetype=mimetype, conditional=True), svg
+                )
+                return _metered(
+                    _cached(
+                        cached, public=False, protected=protected,
+                        immutable=False, max_age=3600,
+                    )
+                )
         response = _relay(target["url"], row.mime, target.get("headers"))
         if response is None:
             return None
+        content_type = response.headers.get("Content-Type") or ""
+        response = _served(response, svg)
+        if cacheable and cache_ctx.get("store"):
+            response = rawcache.attach(
+                response,
+                row,
+                cache_ctx.get("backend"),
+                cache_ctx.get("thumb", False),
+                content_type,
+            )
         #: relay 响应不能标记 immutable：link_mode 切换会改变同一 URL 的响应类型
         #:（200 代理 → 302 跳转），max_age 缩短为 1 小时让变更尽快生效。
         return _metered(
-            _cached(_served(response, svg), public=False,
+            _cached(response, public=False,
                     protected=protected, immutable=False, max_age=3600)
         )
     return None
@@ -343,8 +391,12 @@ def image(sha: str):
         raise ApiError("permission denied", ErrorCode.FORBIDDEN, 403)
 
     public = effective_visibility(row) == VISIBILITY_PUBLIC
+    #: 原图下载：强制由本站转发，才能带上 Content-Disposition 与原始文件名。
+    download = as_bool(request.args.get("download"))
+    #: 列表页缩略图：参数跟在 /raw 上，源地址由后端后缀决定；下载永远取原图。
+    thumb = as_bool(request.args.get("thumb")) and not download
     #: raw-proxy 一律代理；raw-jump / direct 只对公开图放行 302。
-    redirect = public and link_mode() != LINK_MODE_RAW_PROXY
+    redirect = public and link_mode() != LINK_MODE_RAW_PROXY and not download
     #: SVG 不能在本站源下当文档渲染，否则其中的脚本会以同源身份执行。
     svg = _is_svg(row)
     #: 防盗链只对公开图生效：私有图已经过 can_view，且跨站引用带不上会话 Cookie。
@@ -352,21 +404,34 @@ def image(sha: str):
     if verdict == HOTLINK_BLOCK:
         return _denied()
     protected = verdict == HOTLINK_PASS
-    #: 列表页缩略图：参数跟在 /raw 上，源地址由后端后缀决定。
-    thumb = as_bool(request.args.get("thumb"))
+
+    def finish(response):
+        return _attachment(response, row.filename or sha) if download else response
+
+    #: 私有/私有桶的 relay 字节可落本机磁盘缓存；外部 source_url 可被源站改写，不缓存。
+    backend = backend_row(row)
+    cache_ctx = {
+        "eligible": not row.source_url and rawcache.eligible(row, public, backend),
+        "backend": backend,
+        "thumb": thumb,
+        "store": request.method == "GET" and not request.headers.get("Range"),
+    }
+
     #: 外链登记：跳转模式下公开图交给浏览器直连源站，其余由 sapic 转发。
     if row.source_url:
         if redirect:
             return _redirect(row.source_url)
         #: 源站字节没人校验过，只按图片/视频类型转发（见 ``_media_type``）。
-        return _metered(
-            _cached(
-                _served(
-                    _proxy(row.source_url, row.mime, media_only=True), svg
-                ),
-                public=False,
-                protected=protected,
-                immutable=False, max_age=3600,
+        return finish(
+            _metered(
+                _cached(
+                    _served(
+                        _proxy(row.source_url, row.mime, media_only=True), svg
+                    ),
+                    public=False,
+                    protected=protected,
+                    immutable=False, max_age=3600,
+                )
             )
         )
 
@@ -376,17 +441,19 @@ def image(sha: str):
     if target is not None:
         cached = _serve_target(target, row, svg, public, protected)
         if cached is not None:
-            return cached
+            return finish(cached)
         #: 目标已不可用（本地文件被删、后端换过）：丢掉缓存重新解析一次。
         get_cache().delete(cache_key)
 
     for target in _targets(row, redirect, thumb):
-        response = _serve_target(target, row, svg, public, protected)
+        response = _serve_target(
+            target, row, svg, public, protected, cache_ctx
+        )
         if response is None:
             continue
         #: 只缓存不依赖远端请求的决策：relay 每次都要重新取签名地址。
         if public and redirect and target.get("kind") in ("local", "redirect"):
             get_cache().set(cache_key, json.dumps(target), TARGET_TTL)
-        return response
+        return finish(response)
 
     raise ApiError("image data is unavailable", ErrorCode.NOT_FOUND, 404)

@@ -98,6 +98,8 @@ async function onLoadUrl() {
 
   const img = new Image()
   img.crossOrigin = 'anonymous'
+  //: 不少图床按 Referer 做防盗链（localhost 不在白名单会被 403），预览请求不带来源页。
+  img.referrerPolicy = 'no-referrer'
   const loaded = await new Promise((resolve) => {
     img.onload = () => resolve(true)
     img.onerror = () => resolve(false)

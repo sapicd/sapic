@@ -692,9 +692,14 @@ function absolute(url) {
 
 //: 卡片取址：瀑布流列宽约 300px，是五列网格（约 190px）的一倍半，后端的
 //: 400px 缩略图在 2x 屏上被放大后发虚，所以瀑布流直接吃原图；网格继续用缩略图。
-//: 视频的 thumb 恒为空，两种视图取到的都是原图。
+//: 视频封面只能来自后端的视频截帧参数（item.thumb），两种视图都优先用它，没有则回退 video。
 function cardSrc(item) {
   return viewMode.value === 'masonry' ? item.src : item.thumb || item.src
+}
+
+//: 无后端封面时用媒体片段跳到 0.1 秒，让浏览器把首帧渲染成卡片封面。
+function videoPreviewSrc(item) {
+  return `${item.src}#t=0.1`
 }
 
 //: 瀑布流下卡片高度是提前算好写死的，图片必须按同一比例撑开才不会互相压住。
@@ -953,21 +958,21 @@ onBeforeUnmount(() => {
             :style="mediaStyle(item)"
             @click="handleMediaClick(item)"
           >
-            <video
-              v-if="item.is_video"
-              :src="cardSrc(item)"
-              muted
-              playsinline
-              preload="none"
-              @loadedmetadata="measureMedia(item, $event)"
-            />
             <img
-              v-else
-              :src="cardSrc(item)"
+              v-if="!item.is_video || item.thumb"
+              :src="item.is_video ? item.thumb : cardSrc(item)"
               :alt="item.title || item.filename"
               loading="lazy"
               decoding="async"
               @load="measureMedia(item, $event)"
+            />
+            <video
+              v-else
+              :src="videoPreviewSrc(item)"
+              muted
+              playsinline
+              preload="metadata"
+              @loadedmetadata="measureMedia(item, $event)"
             />
             <span v-if="item.is_video" class="image-card__play" aria-hidden="true" />
             <!--: 瀑布流纯展示，不挂悬停操作按钮；点图片直接开大图。 -->

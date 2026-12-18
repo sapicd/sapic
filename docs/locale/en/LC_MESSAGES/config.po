@@ -310,6 +310,78 @@ msgstr ""
 "empty or unreachable falls back to the in-process cache"
 
 #: ../../config.md
+msgid "`RAW_CACHE_ENABLED`"
+msgstr "`RAW_CACHE_ENABLED`"
+
+#: ../../config.md
+msgid "`sapic_raw_cache_enabled`"
+msgstr "`sapic_raw_cache_enabled`"
+
+#: ../../config.md
+msgid "`/raw` 私有转发图的本机磁盘字节缓存开关"
+msgstr "Enable the local disk byte cache for private relayed images at `/raw`"
+
+#: ../../config.md
+msgid "`RAW_CACHE_DIR`"
+msgstr "`RAW_CACHE_DIR`"
+
+#: ../../config.md
+msgid "`sapic_raw_cache_dir`"
+msgstr "`sapic_raw_cache_dir`"
+
+#: ../../config.md
+msgid "`<server>/data/cache/raw`"
+msgstr "`<server>/data/cache/raw`"
+
+#: ../../config.md
+msgid "缓存目录，相对路径按 `server/` 归一"
+msgstr "Cache directory; relative paths resolve against `server/`"
+
+#: ../../config.md
+msgid "`RAW_CACHE_BYTES`"
+msgstr "`RAW_CACHE_BYTES`"
+
+#: ../../config.md
+msgid "`sapic_raw_cache_bytes`"
+msgstr "`sapic_raw_cache_bytes`"
+
+#: ../../config.md
+msgid "`1073741824`"
+msgstr "`1073741824`"
+
+#: ../../config.md
+msgid "缓存总容量上限（字节，默认 1 GiB），超限时淘汰最旧条目"
+msgstr "Total cache size cap in bytes (1 GiB default); oldest entries are evicted when exceeded"
+
+#: ../../config.md
+msgid "`RAW_CACHE_FILE_BYTES`"
+msgstr "`RAW_CACHE_FILE_BYTES`"
+
+#: ../../config.md
+msgid "`sapic_raw_cache_file_bytes`"
+msgstr "`sapic_raw_cache_file_bytes`"
+
+#: ../../config.md
+msgid "`31457280`"
+msgstr "`31457280`"
+
+#: ../../config.md
+msgid "单个对象最大缓存字节（默认 30 MiB），超限只转发不缓存"
+msgstr "Maximum size of a single cached object in bytes (30 MiB default); larger objects are relayed uncached"
+
+#: ../../config.md
+msgid "`RAW_CACHE_TTL`"
+msgstr "`RAW_CACHE_TTL`"
+
+#: ../../config.md
+msgid "`sapic_raw_cache_ttl`"
+msgstr "`sapic_raw_cache_ttl`"
+
+#: ../../config.md
+msgid "缓存保留秒数（默认 7 天）"
+msgstr "Cache retention in seconds (7 days default)"
+
+#: ../../config.md
 msgid "`SCHEDULER`"
 msgstr "`SCHEDULER`"
 

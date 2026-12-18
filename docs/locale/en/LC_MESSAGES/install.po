@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: sapic 2.0.0\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-11-22 15:58+0800\n"
+"POT-Creation-Date: 2026-12-18 21:16+0800\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language: en\n"
@@ -25,7 +25,7 @@ msgstr "Installation"
 #: ../../install.md:3
 msgid ""
 "本文只讲「怎么把 sapic 跑起来」：环境要求、源码运行、生产入口与升级方式。 "
-"只想尽快跑起来看效果，走[快速开始](quickstart.md)更短。 生产部署的完整命令（gunicorn + systemd + "
+"只想尽快跑起来，走[快速开始](quickstart.md)更短。 生产部署的完整命令（gunicorn + systemd + "
 "nginx、容器与编排、数据库、备份回滚）见 [部署与运维](deploy.md)，配置项的含义见[配置](config.md)。"
 msgstr ""
 "This page only covers getting sapic running: requirements, running from "
@@ -93,26 +93,26 @@ msgstr "Set by `sapic_db_url`; defaults to SQLite (`server/data/sapic.db`)"
 #: ../../install.md:16
 msgid ""
 "依赖由 `server/requirements/` 管理：`base.txt`（运行时，含内置钩子用到的 requests / Pillow /"
-" 七牛 / 又拍云 SDK、缤纷云 S4 用的 boto3）、`dev.txt`（base + 测试）、 `prod.txt`（base + gunicorn + gevent +"
-" setproctitle）。 第三方钩子是独立的 pip 包，自带自己的依赖。"
+" 七牛 / 又拍云 SDK、缤纷云 S4 用的 boto3）、`dev.txt`（base + 测试）、 `prod.txt`（base + "
+"gunicorn + gevent + setproctitle）。 第三方钩子是独立的 pip 包，自带自己的依赖。"
 msgstr ""
 "Dependencies are managed under `server/requirements/`: `base.txt` "
 "(runtime, including the requests / Pillow / Qiniu / Upyun SDKs and boto3 "
 "for Bitiful S4 used by the built-in hooks), `dev.txt` (base + tests) and "
-"`prod.txt` (base + gunicorn + gevent). Third-party hooks are separate pip "
-"packages with their own dependencies."
+"`prod.txt` (base + gunicorn + gevent). Third-party hooks are separate pip"
+" packages with their own dependencies."
 
-#: ../../install.md:20
+#: ../../install.md:21
 msgid "源码运行"
 msgstr "Run from source"
 
-#: ../../install.md:37
+#: ../../install.md:38
 msgid "前端开发服务器单独启动，`/api` 与 `/raw/` 会代理到 9514："
 msgstr ""
 "Start the front-end dev server separately; it proxies `/api` and `/raw/` "
 "to 9514:"
 
-#: ../../install.md:44
+#: ../../install.md:45
 msgid ""
 "以上都是真实命令，容器或没有 `make` 的机器可以直接照做。仓库根的 `Makefile` 只是本地开发的 便利封装（`make setup`"
 " / `make dev` / `make serve` 等与它们一一对应），**部署脚本里不要依赖它**。"
@@ -122,17 +122,17 @@ msgstr ""
 "local-development wrapper (`make setup` / `make dev` / `make serve` map "
 "to them one by one); **do not depend on it in deployment scripts**."
 
-#: ../../install.md:48
+#: ../../install.md:49
 msgid "生产运行"
 msgstr "Running in production"
 
-#: ../../install.md:50
+#: ../../install.md:51
 msgid "装上生产依赖后用 gunicorn 起后端（worker 数按 CPU 核数调）："
 msgstr ""
 "Install the production dependencies and start the backend with gunicorn "
 "(tune the worker count to your CPU cores):"
 
-#: ../../install.md:57
+#: ../../install.md:58
 msgid ""
 "systemd 单元、nginx 站点（含 `sapic_proxyfix` 与 TLS 透传）、容器与集群编排、数据库选择见 "
 "[部署与运维](deploy.md)。"
@@ -141,7 +141,7 @@ msgstr ""
 "nginx site (including `sapic_proxyfix` and TLS passthrough), containers "
 "and orchestration, and database choices."
 
-#: ../../install.md:61
+#: ../../install.md:62
 msgid ""
 "`sapic_secretkey` **不是必填项**：内置默认密钥长度足够，单机自用不必配置。 "
 "但它在开源代码里是公开串，**公网多用户**站点建议换掉（`server/.cfg` 或环境变量， 至少 14 字节，`openssl rand "
@@ -154,11 +154,11 @@ msgstr ""
 "`openssl rand -hex 32` is enough), otherwise anyone who has read the "
 "source can forge session cookies."
 
-#: ../../install.md:66
+#: ../../install.md:67
 msgid "升级"
 msgstr "Upgrading"
 
-#: ../../install.md:68
+#: ../../install.md:69
 msgid ""
 "启动时会自动执行 `sapic/migrations` 里的幂等迁移（`auto_upgrade()`）； 手动兜底命令是 `cd server "
 "&& FLASK_APP=sapic ../.venv/bin/python -m flask sa upgrade`。"
@@ -167,7 +167,7 @@ msgstr ""
 "(`auto_upgrade()`); the manual fallback is `cd server && FLASK_APP=sapic "
 "../.venv/bin/python -m flask sa upgrade`."
 
-#: ../../install.md:70
+#: ../../install.md:71
 msgid ""
 "图片有效期清理除了定时兜底（`before_request` 每进程 5 分钟节流）， 还可由运维命令触发：`flask sa purge-"
 "expired`。"
@@ -176,7 +176,7 @@ msgstr ""
 " process every 5 minutes), and the maintenance command can trigger it: "
 "`flask sa purge-expired`."
 
-#: ../../install.md:72
+#: ../../install.md:73
 msgid ""
 "拉代码、装依赖、重建前端与重启服务的完整流程，以及备份与回滚见[部署与运维](deploy.md)； 从 v1 迁移数据见[从 v1 "
 "迁移数据](migrate-v1.md)。"
@@ -185,11 +185,11 @@ msgstr ""
 "rollback, is in [Deployment and operations](deploy.md); migrating data "
 "from v1 is in [Migrating data from v1](migrate-v1.md)."
 
-#: ../../install.md:75
+#: ../../install.md:76
 msgid "客户端接入"
 msgstr "Client setup"
 
-#: ../../install.md:77
+#: ../../install.md:78
 msgid ""
 "PicGo、uTools、Typora、Windows / macOS 右键菜单与油猴脚本的配置方式和配套脚本， 统一整理在 "
 "[快捷上传](usage.md)：所有客户端都用访问令牌（PAT）鉴权， 令牌在「设置 → 访问令牌」创建，只勾「上传图片」即可。"

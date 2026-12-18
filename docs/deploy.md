@@ -80,7 +80,9 @@ FLASK_APP=sapic ../.venv/bin/python -m flask sa upgrade
 FLASK_APP=sapic ../.venv/bin/python -m flask sa create-admin -u admin -p 'password'
 ```
 
-`flask` 命令需要 `FLASK_APP=sapic`：Makefile 会自动导出，手工执行（含容器里）时请显式带上。
+`flask` 命令需要 `FLASK_APP=sapic`：Makefile 会自动导出，手工执行时请显式带上；容器镜像已设置
+该变量，直接用 `docker compose exec sapic flask sa create-admin -u admin -p 'password'` 即可
+（迁移由 entrypoint 在启动时自动执行）。
 
 ### 启动后端
 
@@ -126,8 +128,9 @@ server {
     server_name img.example.com;
     charset utf-8;
 
-    #: must be >= backend MAX_UPLOAD (sapic_maxupload, 25M) and the site image/video limits
-    client_max_body_size 25m;
+    #: must be > sapic_maxupload (25M) to leave room for multipart overhead;
+    #: the image ships 32m, keep reverse proxies / WAF at the same value
+    client_max_body_size 32m;
 
     root /srv/sapic/web/dist;
     index index.html;
@@ -248,12 +251,16 @@ docker run -d --name sapic -p 80:80 \
 密钥不用给：entrypoint 会在数据卷里生成并复用。想自己掌控就加一行
 `-e sapic_secretkey="$(openssl rand -hex 32)"`（换掉会吊销现有会话）。
 
-`docker compose up -d` 就是上面那个单容器 + SQLite 的形态：
+`docker compose up -d` 就是上面那个单容器 + SQLite 的形态（`SAPIC_BASE_URL` 映射到
+`sapic_external_base_url`，即 `EXTERNAL_BASE_URL`；不设则按请求 Host 补全）：
 
 ```bash
 SAPIC_BASE_URL='https://sapic.example.com' docker compose up -d
 # the entrypoint generates and reuses a random secret in the data volume;
 # set SAPIC_SECRET_KEY="$(openssl rand -hex 32)" only to manage it yourself
+
+# wait until `docker compose ps` reports healthy, then create the admin
+docker compose exec sapic flask sa create-admin -u admin -p 'password'
 ```
 
 要 PostgreSQL（多进程/多实例）时在 compose 的 `environment` 里加一行，compose 里不带数据库服务：
@@ -357,6 +364,18 @@ systemctl restart sapic        # incremental migrations run at startup
 - 本地图片：`STORAGE_DIR` 整个目录。
 - `server/.cfg`（密钥与 DSN）。
 
+容器部署时以上数据都在 `/app/server/data`（SQLite 库、`upload/`、`hooks/` 与 entrypoint 生成的
+`secret_key`），备份整个数据卷即可：
+
+```bash
+# SQLite 一致性拷贝建议先在低峰期执行，或停掉 sapic 后备份宿主上的卷目录
+# （docker volume inspect <project>_sapic-data 可看到挂载点）
+docker compose exec sapic tar czf - -C /app/server/data . > sapic-data-$(date +%F).tgz
+```
+
+用 PostgreSQL / 外部存储时数据库仍走 `pg_dump`、对象存储走云商侧的备份，容器卷里只需备份
+`secret_key`（换掉等于吊销全部会话）。
+
 回滚：迁移幂等但不支持自动回退，回滚代码前先备份数据库；结构不兼容的版本需手工降级数据。
 
 ### 更换存储后端
@@ -404,7 +423,7 @@ cd /srv/sapic/server
   把 `sapic_log_dir` 置空则只保留 stdout/stderr。
 - 每个请求都会带 `X-Request-Id`（也可由上游传入），排查时用它串日志。
 
-### 后台任务（到期清理、审核扫描、演示账号改密与存储迁移）
+### 后台任务（到期清理、审核扫描与演示账号维护）
 
 后台任务由进程内 APScheduler 驱动，随服务启动，**不需要 cron**：
 

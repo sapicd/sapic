@@ -57,6 +57,7 @@ server/sapic/
 │   ├── albums.py      相册、默认/系统相册、共享授权
 │   ├── images.py      图片生命周期：创建、查询、可见性、删除、远程抓取
 │   ├── storage.py     backend 解析、驱动调用（upimg_save / upimg_delete）、直链
+│   ├── rawcache.py    私有/私有桶 relay 图片的本机磁盘字节缓存（data/cache/raw/sha/<sha>/）
 │   ├── hook.py        HookManager：清单聚合、插槽渲染、动作、数据集、热加载
 │   ├── hook_pkg.py    第三方钩子包（pip install --target / 市场列表 / 卸载）
 │   ├── release.py     后台版本更新检测（GitHub release + 进程内缓存）
@@ -207,6 +208,13 @@ server/sapic/
   鉴权与防盗链。`/raw` 每次读取都先过 `can_view`：私有图只认所有者/管理员（或被共享者），
   其他人 403；无会话的客户端可附 `?token=<PAT>`（需 `read` scope），带 URL 令牌的响应
   一律 `no-store` + `no-referrer`。
+- **本机字节缓存**（`libs/rawcache.py`）只服务 relay 路径上的私有图/私有桶图片（视频、
+  Range 未命中请求与外部 `source_url` 不写入）：默认目录 `data/cache/raw/sha/<sha>/`，
+  总容量 1 GiB、单对象 30 MiB、TTL 7 天（`RAW_CACHE_*` 进程配置）。命中时 `send_file`
+  直接返回（带 `ETag`/`Last-Modified`，支持 Range/304），未命中边转发边写临时文件再原子
+  改名；删图、过期清理与存储迁移同步失效，缓存失败只降级转发。`/raw/<sha>?download=1`
+  强制 relay 并带原始文件名的 `Content-Disposition`；`?thumb=1` 对图片用 `thumb_suffix`、
+  对视频用 `video_thumb_suffix`（未配置则列表 `thumb` 为空）。
 - 存储 key 固定为 `{用户}/{年}/{月}/{日}/{ASCII 文件名}-{sha 片段}.{ext}`。
 - **外链登记**（`images.source_url`）：只登记地址、不下载、不产生对象。`raw-proxy` /
   `raw-jump` 下 `src` 都是 `/raw/<sha>`；`raw-jump` / `direct` 下 `/raw` 把公开图 302
@@ -232,7 +240,7 @@ server/sapic/
 - **防盗链**（`libs/hotlink.py`）只作用于 `/raw/<sha>` 上的公开图：图片所有者决定是否开启
   （`hotlink_enabled`）与放行域名（`hotlink_allow_hosts`，本站域名永远放行，`*.example.com` 只匹配
   子域）；没有 `Referer` 的请求是否放行是**站点级**开关 `hotlink_allow_empty`。命中拦截返回 403 且
-  `no-store`（`/raw` 平时是一年 `immutable`），放行时降级为 `private` 并 `Vary: Referer`，避免共享
+  `no-store`（`/raw` 平时是 7 天 `immutable`），放行时降级为 `private` 并 `Vary: Referer`，避免共享
   缓存把校验绕过去。私有图不受影响（已有 `can_view`，且会话 Cookie 是 `SameSite=Lax`）。
   `link_mode=raw-jump` 的 302 目标与 `direct` 的公开直链不经过 sapic，这些规则需要在
   CDN/nginx 侧另配。

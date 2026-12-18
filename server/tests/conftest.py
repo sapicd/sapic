@@ -22,6 +22,8 @@ def app(tmp_path):
             "STORAGE_DIR": str(tmp_path / "upload"),
             #: 第三方钩子包目录也要隔离，避免用例往仓库的 data/ 里写文件。
             "HOOK_PKG_STORAGE_DIR": str(tmp_path / "hooks"),
+            #: /raw 本机字节缓存同样隔离到临时目录。
+            "RAW_CACHE_DIR": str(tmp_path / "rawcache"),
             #: 日志同理：写到临时目录，别把 sys.log 落在仓库里。
             "LOG_DIR": str(tmp_path / "log"),
             #: 后台线程不参与测试；需要时用例直接调 run_purge / run_review。

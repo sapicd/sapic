@@ -39,6 +39,12 @@ FIELDS = (
         "缩略图参数",
         "图片处理后缀，如 ?imageView2/2/w/400；留空则列表页加载原图",
     ),
+    (
+        "video_thumb_suffix",
+        "input",
+        "视频封面参数",
+        "视频截帧后缀，如 ?vframe/jpg/offset/1/w/400；留空则列表页不显示视频封面",
+    ),
     ("bucket", "input", "Bucket", "云存储服务的名称"),
     ("access_key", "password", "AccessKey", "七牛云个人密钥的 AK"),
     ("secret_key", "password", "SecretKey", "七牛云个人密钥的 SK"),

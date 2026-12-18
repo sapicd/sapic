@@ -73,6 +73,14 @@ class BaseConfig:
     #: cache. Empty — or an unreachable server — keeps it in this process, so a
     #: single node needs no Redis at all.
     REDIS_URL: str = ""
+    #: Local disk byte cache for private/relayed images at ``/raw``.
+    RAW_CACHE_ENABLED: bool = True
+    RAW_CACHE_DIR: str = join(DATA_DIR, "cache", "raw")
+    #: Total cache size cap (1 GiB) and per-object cap (30 MiB).
+    RAW_CACHE_BYTES: int = 1024 * 1024 * 1024
+    RAW_CACHE_FILE_BYTES: int = 30 * 1024 * 1024
+    #: Seconds an entry stays fresh (7 days).
+    RAW_CACHE_TTL: int = 7 * 24 * 3600
 
     #: Trust ``X-Forwarded-*`` headers from a reverse proxy.
     PROXY_FIX: bool = False
@@ -226,6 +234,17 @@ def _check_config_value(cfg: dict) -> None:
     cfg["SECRET_KEY"] = secret_key
 
     assert isabs(cfg["STORAGE_DIR"]), "STORAGE_DIR must be an absolute path"
+    for key in ("RAW_CACHE_BYTES", "RAW_CACHE_FILE_BYTES", "RAW_CACHE_TTL"):
+        value = cfg.get(key)
+        if value is None:
+            continue
+        assert (
+            isinstance(value, int) and value >= 1
+        ), "%s must be a positive integer" % key
+    if cfg.get("RAW_CACHE_DIR"):
+        assert isabs(
+            cfg["RAW_CACHE_DIR"]
+        ), "RAW_CACHE_DIR must be an absolute path"
 
 
 def load_config(overrides: dict | None = None) -> dict:
@@ -243,6 +262,8 @@ def load_config(overrides: dict | None = None) -> dict:
     }
     config["MAX_CONTENT_LENGTH"] = config["MAX_UPLOAD"] * 1024 * 1024
     config["STORAGE_DIR"] = _absolute(config["STORAGE_DIR"])
+    if config.get("RAW_CACHE_DIR"):
+        config["RAW_CACHE_DIR"] = _absolute(config["RAW_CACHE_DIR"])
     #: 第三方钩子包目录会被写进 ``sys.path``，相对路径必须先按 ``server/`` 归一。
     if config["HOOK_PKG_STORAGE_DIR"]:
         config["HOOK_PKG_STORAGE_DIR"] = _absolute(config["HOOK_PKG_STORAGE_DIR"])

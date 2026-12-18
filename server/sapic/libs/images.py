@@ -48,6 +48,7 @@ from ..utils.common import effective_labels, parse_proxy_url
 from .albums import resolve_album, share_for
 from .cache import invalidate_raw
 from .hook import get_hook_manager
+from .rawcache import invalidate as invalidate_raw_cache
 from .media import image_size, strip_metadata
 from .settings import LINK_MODE_DIRECT, UPLOAD_FILENAME_MODES, get_setting, link_mode
 from .storage import (
@@ -248,18 +249,18 @@ def image_thumb(
     """List thumbnail: the image's backend link plus its processing suffix.
 
     A private bucket or local storage has no suffix to append, so it gets
-    ``None`` and the list falls back to the original image. In ``raw-proxy`` /
-    ``raw-jump`` mode the suffix cannot live on the published address (``/raw``
-    is sapic's own route), so ``?thumb=1`` is used and ``/raw`` appends the
-    suffix to the storage URL before redirecting or relaying it.
+    ``None`` and the list falls back to the original image. Videos use the
+    backend's ``video_thumb_suffix`` (frame snapshot) and fall back the same way
+    when it is unset. In ``raw-proxy`` / ``raw-jump`` mode the suffix cannot live
+    on the published address (``/raw`` is sapic's own route), so ``?thumb=1`` is
+    used and ``/raw`` appends the suffix to the storage URL before redirecting or
+    relaying it.
     """
-    if image.is_video:
-        return None
     link = _public_replica_link(image)
     if not link:
         return None
     backend = backend_row(image)
-    suffix = thumb_suffix(backend)
+    suffix = thumb_suffix(backend, bool(image.is_video))
     if not suffix:
         return None
     if raw_link_mode():
@@ -1384,6 +1385,8 @@ def delete_image(image: Image) -> None:
     """Soft delete metadata, then remove the single stored object."""
     #: 先失效 /raw 的解析缓存：删除后不能再有 30 秒的 302 窗口。
     invalidate_raw(image.sha)
+    #: 私有图的本机字节缓存同样立刻删掉，不能等 TTL 自然过期。
+    invalidate_raw_cache(image.sha)
     image.status = STATUS_DELETED
     image.deleted_at = now()
     image.updated_at = now()

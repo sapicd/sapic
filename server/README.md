@@ -136,9 +136,9 @@ gunicorn "sapic:create_app()" -b 0.0.0.0:9514 -w 4 -k gevent --name sapic
 图片地址（`src`）策略：
 
 - **公开图片**：返回优先级最高的存储后端直链，流量不经过 sapic。直链来自钩子 `upimg_save` 返回的 `src`：各后端的「加速域名」配置（`domain`）优先；本地存储没配则回落代理，GitHub/Gitee 没配则用 `download_url`（GitHub 再兜底 jsDelivr）。
-- **私有图片**（私有相册或单图覆盖 `visibility=private`）：始终返回 `/raw/<sha>`，由 sapic 鉴权后输出；远程对象会被流式转发，不会暴露源站地址。
+- **私有图片**（私有相册或单图覆盖 `visibility=private`）：始终返回 `/raw/<sha>`，由 sapic 鉴权后输出；远程对象会被流式转发，不会暴露源站地址。转发得到的图片字节会落到本机磁盘缓存（默认 `data/cache/raw`、总容量 1 GiB、单对象 30 MiB、TTL 7 天；视频与 Range 请求不缓存；删图同步清理，配置见 `RAW_CACHE_*`）。
 - **没有直链的后端**（如未配置 `domain` 的本地存储）：回落到 `/raw/<sha>`，本地对象流式输出并支持 Range。
-- **缓存**：公开图 `Cache-Control: public, max-age=31536000, immutable`；私有图 `private, max-age=31536000, immutable`（只允许浏览器缓存，共享缓存不缓存）。
+- **缓存**：公开图 `Cache-Control: public, max-age=604800, immutable`；私有图 `private, max-age=604800, immutable`（只允许浏览器缓存，共享缓存不缓存；最长 7 天）。
 
 存储 key 形如 `{用户}/{年}/{月}/{日}/{ASCII 文件名}-{sha 片段}.{ext}`：后缀保证同名文件不会互相覆盖。文件名统一经 `secure_filename` 清洗（中文等非 ASCII 字符被丢弃），主体被整段清空时用 `{yyyyMMddHHmmss}{6 位随机}` 兜底，后缀始终保留；删除按 `ImageBackend.object_key` 执行。
 

@@ -372,6 +372,11 @@ function absolute(url) {
   return new URL(url, window.location.origin).toString()
 }
 
+//: 无后端封面时用媒体片段跳到 0.1 秒，让浏览器把首帧渲染成缩略图。
+function videoPreviewSrc(item) {
+  return `${item.src}#t=0.1`
+}
+
 onMounted(() => {
   loadAlbums()
   //: 首页任意位置粘贴即可加入待上传列表，不要求焦点落在上传区。
@@ -548,7 +553,7 @@ onBeforeUnmount(() => {
         <video
           v-if="item.is_video"
           class="upload-result__thumb"
-          :src="item.src"
+          :src="videoPreviewSrc(item)"
           muted
           playsinline
           preload="metadata"

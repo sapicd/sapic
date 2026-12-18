@@ -1,9 +1,9 @@
 # 快速开始
 
-目标：几分钟内让 sapic 跑起来，并传上第一张图。只想看看效果就走 Docker，要改代码或长期运行就走
-源码方式；systemd、nginx、HTTPS、数据库选择这些生产细节见[部署与运维](deploy.md)。
+目标：几分钟内让 sapic 跑起来，并传上第一张图。长期运行、生产部署走 Docker（推荐）；要改代码或
+参与开发走源码方式。systemd、nginx、HTTPS、数据库选择这些生产细节见[部署与运维](deploy.md)。
 
-## 方式一：Docker（最快）
+## 方式一：Docker（推荐）
 
 ```bash
 docker compose up -d          # single container + SQLite; maps host port 80 into the container
@@ -13,21 +13,29 @@ docker compose up -d          # single container + SQLite; maps host port 80 int
 [容器与编排](deploy.md)），浏览器打开 `http://<服务器IP>/` 就是站点。
 SQLite 库、上传文件与第三方钩子都在 `sapic-data` 卷里，删容器不丢数据。
 
+容器就绪（`docker compose ps` 显示 `healthy`）后创建管理员，再登录：
+
+```bash
+docker compose exec sapic flask sa create-admin -u admin -p 'your-password'
+```
+
 仓库自带的 `docker-compose.yml` 默认使用[官方镜像 `staugur/sapic`](https://hub.docker.com/r/staugur/sapic)
 的 `latest` tag；也可以单独 `docker pull staugur/sapic:latest`，或用 `docker compose up --build`
 从源码本地构建。
 
-换成自己的域名、并换掉内置密钥：
+用域名访问、并换掉内置密钥：
 
 ```bash
 SAPIC_BASE_URL='https://img.example.com' \
 SAPIC_SECRET_KEY="$(openssl rand -hex 32)" docker compose up -d
 ```
 
-端口冲突时用 `SAPIC_PORT=8080 docker compose up -d`。要用 PostgreSQL（多进程 / 多实例）或部署到
-Kubernetes，看[容器与编排](deploy.md)。
+`SAPIC_BASE_URL` 就是配置项 `sapic_external_base_url`（`EXTERNAL_BASE_URL`，上传生成的图片直链前缀），
+留空时按当前请求的 Host 自动补全，反代或固定域名场景再显式设置。端口冲突时用
+`SAPIC_PORT=8080 docker compose up -d`，此时外部地址要带端口。要用 PostgreSQL
+（多进程 / 多实例）或部署到 Kubernetes，看[容器与编排](deploy.md)。
 
-## 方式二：源码运行
+## 方式二：源码运行（开发）
 
 ```bash
 git clone https://github.com/sapicd/sapic && cd sapic

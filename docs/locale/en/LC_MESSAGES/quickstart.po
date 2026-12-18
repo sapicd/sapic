@@ -3,7 +3,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: sapic 2.0.0\n"
 "Report-Msgid-Bugs-To: EMAIL@ADDRESS\n"
-"POT-Creation-Date: 2026-12-08 22:05+0800\n"
+"POT-Creation-Date: 2026-12-18 21:16+0800\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language: en\n"
@@ -20,18 +20,18 @@ msgstr "Quick start"
 
 #: ../../quickstart.md:3
 msgid ""
-"目标：几分钟内让 sapic 跑起来，并传上第一张图。只想看看效果就走 Docker，要改代码或长期运行就走 "
-"源码方式；systemd、nginx、HTTPS、数据库选择这些生产细节见[部署与运维](deploy.md)。"
+"目标：几分钟内让 sapic 跑起来，并传上第一张图。长期运行、生产部署走 Docker（推荐）；要改代码或 "
+"参与开发走源码方式。systemd、nginx、HTTPS、数据库选择这些生产细节见[部署与运维](deploy.md)。"
 msgstr ""
-"Goal: get sapic running and upload your first image within a few minutes."
-" If you only want to look around, use Docker; if you need to change code "
-"or run it long term, run it from source. Production details such as "
+"Goal: get sapic running and upload your first image within a few minutes. "
+"For long-running or production deployments use Docker (recommended); run "
+"from source only to change code or contribute. Production details such as "
 "systemd, nginx, HTTPS and database choice are in [Deployment and "
 "operations](deploy.md)."
 
 #: ../../quickstart.md:6
-msgid "方式一：Docker（最快）"
-msgstr "Option 1: Docker (fastest)"
+msgid "方式一：Docker（推荐）"
+msgstr "Option 1: Docker (recommended)"
 
 #: ../../quickstart.md:12
 msgid ""
@@ -47,6 +47,12 @@ msgstr ""
 "keeps your data."
 
 #: ../../quickstart.md:16
+msgid "容器就绪（`docker compose ps` 显示 `healthy`）后创建管理员，再登录："
+msgstr ""
+"Once the container is ready (`docker compose ps` shows `healthy`), create"
+" an admin account and sign in:"
+
+#: ../../quickstart.md:22
 msgid ""
 "仓库自带的 `docker-compose.yml` 默认使用[官方镜像 "
 "`staugur/sapic`](https://hub.docker.com/r/staugur/sapic) 的 `latest` "
@@ -54,51 +60,59 @@ msgid ""
 "--build` 从源码本地构建。"
 msgstr ""
 "The bundled `docker-compose.yml` uses the "
-"[`staugur/sapic`](https://hub.docker.com/r/staugur/sapic) official image's "
-"`latest` tag by default; you can also `docker pull staugur/sapic:latest` "
-"directly, or build locally from source with `docker compose up --build`."
+"[`staugur/sapic`](https://hub.docker.com/r/staugur/sapic) official "
+"image's `latest` tag by default; you can also `docker pull "
+"staugur/sapic:latest` directly, or build locally from source with `docker"
+" compose up --build`."
 
-#: ../../quickstart.md:20
-msgid "换成自己的域名、并换掉内置密钥："
+#: ../../quickstart.md:26
+msgid "用域名访问、并换掉内置密钥："
 msgstr "Point it at your own domain and replace the built-in secret:"
 
-#: ../../quickstart.md:27
+#: ../../quickstart.md:33
 msgid ""
-"端口冲突时用 `SAPIC_PORT=8080 docker compose up -d`。要用 PostgreSQL（多进程 / "
-"多实例）或部署到 Kubernetes，看[容器与编排](deploy.md)。"
+"`SAPIC_BASE_URL` 就是配置项 "
+"`sapic_external_base_url`（`EXTERNAL_BASE_URL`，上传生成的图片直链前缀）， 留空时按当前请求的 "
+"Host 自动补全，反代或固定域名场景再显式设置。端口冲突时用 `SAPIC_PORT=8080 docker compose up "
+"-d`，此时外部地址要带端口。要用 PostgreSQL （多进程 / 多实例）或部署到 "
+"Kubernetes，看[容器与编排](deploy.md)。"
 msgstr ""
-"If port 80 is taken, use `SAPIC_PORT=8080 docker compose up -d`. For "
-"PostgreSQL (multiple processes / instances) or Kubernetes, see [Containers "
-"and orchestration](deploy.md)."
+"`SAPIC_BASE_URL` maps to the `sapic_external_base_url` setting "
+"(`EXTERNAL_BASE_URL`, the prefix of the direct image links generated on "
+"upload). Left empty it is derived from the request Host; set it "
+"explicitly behind a reverse proxy or for a fixed domain. If port 80 is "
+"taken, use `SAPIC_PORT=8080 docker compose up -d` and include the port in"
+" the external address. For PostgreSQL (multiple processes / instances) or"
+" Kubernetes, see [Containers and orchestration](deploy.md)."
 
-#: ../../quickstart.md:30
-msgid "方式二：源码运行"
-msgstr "Option 2: Run from source"
+#: ../../quickstart.md:38
+msgid "方式二：源码运行（开发）"
+msgstr "Option 2: Run from source (development)"
 
-#: ../../quickstart.md:49
+#: ../../quickstart.md:57
 msgid "开发时访问 <http://127.0.0.1:5173>（有热更新）。只起后端的话，9514 上只有 JSON 接口，没有页面。"
 msgstr ""
 "During development open <http://127.0.0.1:5173> (hot reload included). If"
 " you start the backend only, port 9514 serves JSON APIs and no pages."
 
-#: ../../quickstart.md:51
+#: ../../quickstart.md:59
 msgid "传第一张图"
 msgstr "Upload your first image"
 
-#: ../../quickstart.md:53
+#: ../../quickstart.md:61
 msgid "用刚建的管理员账号登录，进后台 `/admin/setting` 按需打开注册、匿名上传，调整单文件上限；"
 msgstr ""
 "Sign in with the administrator account you just created, then open "
 "`/admin/setting` to enable registration or anonymous uploads and adjust "
 "the per-file limits;"
 
-#: ../../quickstart.md:54
+#: ../../quickstart.md:62
 msgid "首页拖拽或粘贴图片上传，点结果里的地址确认能打开；"
 msgstr ""
 "drag or paste an image on the home page, then open the resulting URL to "
 "confirm it works;"
 
-#: ../../quickstart.md:55
+#: ../../quickstart.md:63
 msgid ""
 "「设置 → 访问令牌」建一枚只含「上传图片」的 PAT —— PicGo / Typora / 脚本都用它， "
 "逐项配置见[快捷上传](usage.md)。"
@@ -107,27 +121,59 @@ msgstr ""
 "— PicGo, Typora and scripts all use it; per-client setup is in [Quick "
 "upload](usage.md)."
 
-#: ../../quickstart.md:58
+#: ../../quickstart.md:66
 msgid "接下来"
 msgstr "Next steps"
 
-#: ../../quickstart.md:60
+#: ../../quickstart.md:68
 msgid "部署到自己的服务器（systemd、nginx、HTTPS、备份）：[部署与运维](deploy.md)"
 msgstr ""
 "Deploy to your own server (systemd, nginx, HTTPS, backups): [Deployment "
 "and operations](deploy.md)"
 
-#: ../../quickstart.md:61
+#: ../../quickstart.md:69
 msgid "每个配置项与站点设置的含义：[配置](config.md)"
 msgstr ""
 "What every config option and site setting means: "
 "[Configuration](config.md)"
 
-#: ../../quickstart.md:62
+#: ../../quickstart.md:70
 msgid "从 v1 升级：[从 v1 迁移数据](migrate-v1.md)"
 msgstr "Upgrading from v1: [Migrating data from v1](migrate-v1.md)"
 
-#: ../../quickstart.md:63
+#: ../../quickstart.md:71
 msgid "起不来、传不上：[常见问题](faq.md)"
 msgstr "Won't start or won't upload: [Troubleshooting](faq.md)"
+
+#~ msgid "换成自己的域名、并换掉内置密钥："
+#~ msgstr "Point it at your own domain and replace the built-in secret:"
+
+#~ msgid ""
+#~ "用域名访问、并换掉内置密钥（`SAPIC_BASE_URL` 是上传生成的图片直链前缀，compose 里默认"
+#~ " `http://localhost`，按实际访问地址设置）："
+#~ msgstr ""
+#~ "To serve it on your own domain "
+#~ "and replace the built-in secret "
+#~ "(`SAPIC_BASE_URL` is the prefix of the"
+#~ " direct image links generated on "
+#~ "upload; compose defaults it to "
+#~ "`http://localhost`, so set it to the "
+#~ "address users actually visit):"
+
+#~ msgid ""
+#~ "端口冲突时用 `SAPIC_PORT=8080 docker compose up "
+#~ "-d`，同时把 `SAPIC_BASE_URL` 设成带端口的外部地址 （如 "
+#~ "`http://<服务器IP>:8080`），否则图片直链仍指向 `http://localhost`。要用 "
+#~ "PostgreSQL （多进程 / 多实例）或部署到 "
+#~ "Kubernetes，看[容器与编排](deploy.md)。"
+#~ msgstr ""
+#~ "If port 80 is taken, use "
+#~ "`SAPIC_PORT=8080 docker compose up -d`, "
+#~ "and set `SAPIC_BASE_URL` to the external"
+#~ " address including the port (e.g. "
+#~ "`http://<server-ip>:8080`), otherwise direct "
+#~ "image links keep pointing at "
+#~ "`http://localhost`. For PostgreSQL (multiple "
+#~ "processes / instances) or Kubernetes, "
+#~ "see [Containers and orchestration](deploy.md)."
 

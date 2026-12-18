@@ -40,6 +40,11 @@ function openDetail(item) {
   router.push({ name: 'image-detail', params: { sha: item.sha } })
 }
 
+//: 无后端封面时用媒体片段跳到 0.1 秒，让浏览器把首帧渲染成卡片封面。
+function videoPreviewSrc(item) {
+  return `${item.src}#t=0.1`
+}
+
 function absolute(url) {
   return new URL(url, window.location.origin).toString()
 }
@@ -90,8 +95,8 @@ onMounted(() => load(true))
       <div v-for="item in items" :key="item.sha" class="image-card">
         <div class="image-card__media" @click="openDetail(item)">
           <video
-            v-if="item.is_video"
-            :src="item.src"
+            v-if="item.is_video && !item.thumb"
+            :src="videoPreviewSrc(item)"
             muted
             playsinline
             preload="metadata"
@@ -103,6 +108,7 @@ onMounted(() => load(true))
             lazy
             style="width: 100%; height: 100%"
           />
+          <span v-if="item.is_video" class="image-card__play" aria-hidden="true" />
           <div class="image-card__overlay" @click.stop>
             <el-button circle :title="t('common.copyLink')" @click="copy(absolute(item.src))">
               <el-icon><CopyDocument /></el-icon>

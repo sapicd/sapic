@@ -175,6 +175,21 @@ function openLink() {
   window.open(srcUrl.value, '_blank')
 }
 
+//: 原图下载走 /raw 的 download 参数：公开直链与私有后端都统一由服务端带上原始文件名。
+function downloadOriginal() {
+  const current = image.value
+  if (!current || current.is_video) return
+  const link = document.createElement('a')
+  link.href = new URL(
+    `/raw/${encodeURIComponent(current.sha)}?download=1`,
+    window.location.origin,
+  ).toString()
+  link.download = current.filename || ''
+  document.body.appendChild(link)
+  link.click()
+  link.remove()
+}
+
 //: /raw/<sha> 是 sapic 的出口，出现它有三种原因：私有图必须靠它鉴权；
 //: 统一 /raw 模式下这是全站策略；直链模式下则是后端没配加速域名。
 const srcIsRaw = computed(() => {
@@ -227,6 +242,9 @@ onMounted(load)
         <el-button-group>
           <el-button :disabled="!image" @click="copy">{{ t('common.copyLink') }}</el-button>
           <el-button :disabled="!image" @click="openLink">{{ t('common.openLink') }}</el-button>
+          <el-button v-if="image && !image.is_video" @click="downloadOriginal">
+            {{ t('detail.downloadOriginal') }}
+          </el-button>
         </el-button-group>
         <el-button @click="router.back()">
           {{ t('detail.backToList') }}

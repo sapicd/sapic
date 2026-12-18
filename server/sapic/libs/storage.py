@@ -36,6 +36,7 @@ from ..models.storage import (
 from ..utils.common import effective_labels
 from . import ext
 from .hook import get_hook_manager
+from .rawcache import invalidate as invalidate_raw_cache
 from .settings import get_setting, set_setting
 
 logger = logging.getLogger(__name__)
@@ -207,26 +208,29 @@ def replica_link(image) -> str | None:
     return "%s/%s" % (domain, key)
 
 
-def thumb_suffix(backend) -> str:
+def thumb_suffix(backend, is_video: bool = False) -> str:
     """Image-processing suffix the backend declares (``?imageView2/2/w/400``).
 
     The syntax belongs to the bucket or its CDN, so it is configured per backend
-    and is only ever appended to a direct link. Whitespace and quotes are
-    rejected: the value ends up inside an ``<img src>`` attribute, and a broken
-    suffix would silently turn every thumbnail into a 404.
+    and is only ever appended to a direct link. Videos use their own
+    ``video_thumb_suffix`` (frame snapshot syntax differs from image resize).
+    Whitespace and quotes are rejected: the value ends up inside an ``<img src>``
+    attribute, and a broken suffix would silently turn every thumbnail into a
+    404.
     """
+    key = "video_thumb_suffix" if is_video else "thumb_suffix"
     config = (
         backend.get("config")
         if isinstance(backend, dict)
         else getattr(backend, "config", None)
     ) or {}
-    text = str(config.get("thumb_suffix") or "").strip()
+    text = str(config.get(key) or "").strip()
     if not text:
         return ""
     if any(char.isspace() for char in text) or any(
         char in text for char in "<>\"'"
     ):
-        logger.warning("ignoring invalid thumb_suffix: %r", text)
+        logger.warning("ignoring invalid %s: %r", key, text)
         return ""
     #: Qiniu/OSS start with ``?``, Upyun with ``!``; everything else is treated
     #: as a query string so a bare ``x-oss-process=...`` also works.
@@ -1015,6 +1019,8 @@ def migrate_storage(
                 delete_object_from(image, target, new_key)
                 report["skipped"] += 1
                 continue
+            #: 对象标识变了，旧的本机字节缓存不能再被这个 sha 命中。
+            invalidate_raw_cache(image.sha)
             report["migrated"] += 1
             if keep_source:
                 report["orphans"].append(old_key)

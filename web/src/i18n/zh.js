@@ -470,6 +470,7 @@ export default {
     deleteConfirm: '删除后不可恢复，确定继续吗？',
     dimensions: '尺寸',
     doNotPublish: '不发布',
+    downloadOriginal: '下载原图',
     edit: '编辑',
     expiresAt: '过期时间',
     expirePlaceholder: '留空表示永久保留',
@@ -1189,6 +1190,10 @@ export default {
           hint: '图片处理后缀，如 ?w=400&fmt=webp；留空则列表页加载原图',
           label: '缩略图参数',
         },
+        video_thumb_suffix: {
+          hint: '视频截帧后缀，按缤纷云视频处理语法填写；留空则列表页不显示视频封面',
+          label: '视频封面参数',
+        },
       },
       title: '缤纷云存储',
     },
@@ -1271,6 +1276,10 @@ export default {
           hint: '图片处理后缀，如 ?imageView2/2/w/400；留空则列表页加载原图',
           label: '缩略图参数',
         },
+        video_thumb_suffix: {
+          hint: '视频截帧后缀，如 ?vframe/jpg/offset/1/w/400；留空则列表页不显示视频封面',
+          label: '视频封面参数',
+        },
       },
       title: '七牛云存储',
     },
@@ -1320,6 +1329,10 @@ export default {
         thumb_suffix: {
           hint: '图片处理后缀，如 !/fw/400 或 !/both/400x；留空则列表页加载原图',
           label: '缩略图参数',
+        },
+        video_thumb_suffix: {
+          hint: '视频截帧后缀，按又拍云视频处理语法填写；留空则列表页不显示视频封面',
+          label: '视频封面参数',
         },
         username: { hint: '云存储操作员账号（具有读写删除权限）', label: '操作员' },
       },

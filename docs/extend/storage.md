@@ -65,10 +65,15 @@ def upimg_url(save_result, filename="", backend=None, expires=300) -> dict      
 「待配置」、建后端行会 400。驱动可以把「检查连通性」做成 `scope: "admin"` 的 action，
 并在 `admin.hook_setting` 插槽里渲染针对单个后端的表单（`context["backend"]` 可读当前后端）。
 
-`config_schema` 里有一个**约定键** `thumb_suffix`：服务层只把它原样拼在公开直链后面
-（`libs/storage.thumb_suffix`，裸查询串会自动补 `?`），作为列表页与广场的缩略图，
-驱动本身不需要处理。桶或 CDN 支持图片处理时声明它即可，例如七牛
-`?imageView2/2/w/400`、又拍 `!/fw/400`；`src` 与分享模板始终是原图，不受影响。
+`config_schema` 里有两个**约定键**，服务层会原样拼在公开直链后面
+（`libs/storage.thumb_suffix`，裸查询串会自动补 `?`），驱动本身不需要处理：
+
+- `thumb_suffix`：图片缩略图后缀，例如七牛 `?imageView2/2/w/400`、又拍 `!/fw/400`。
+- `video_thumb_suffix`：视频封面后缀（首帧截帧），例如七牛 `?vframe/jpg/offset/1/w/400`。
+  语法随服务商而异；留空时视频列表回退原视频。`raw-proxy` / `raw-jump` 下同样通过
+  `/raw/<sha>?thumb=1` 解析。
+
+两者只影响列表页与广场的 `thumb` 字段；`src` 与分享模板始终是原图或原视频，不受影响。
 
 ## 私有桶
 

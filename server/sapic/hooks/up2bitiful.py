@@ -59,6 +59,12 @@ FIELDS = (
         "缩略图参数",
         "图片处理后缀，如 ?w=400&fmt=webp；留空则列表页加载原图",
     ),
+    (
+        "video_thumb_suffix",
+        "input",
+        "视频封面参数",
+        "视频截帧后缀，按缤纷云视频处理语法填写；留空则列表页不显示视频封面",
+    ),
     ("bucket", "input", "Bucket", "S4 存储桶名称"),
     (
         "access_key",

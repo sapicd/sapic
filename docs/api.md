@@ -203,6 +203,17 @@ curl -X POST "https://your.site/api/v2/upload" \
   没有直链）时后端只能是 `private`，`direct` 模式下也一律回落 `/raw/<sha>`。
 - 列表页的 `thumb` 在 `raw-proxy` / `raw-jump` 模式下是 `/raw/<sha>?thumb=1`，由 `/raw` 在源地址上
   追加后端的图片处理后缀再代理或 302；`direct` 模式则直接是「直链 + 后缀」。
+- `thumb` 同时支持视频：视频使用后端配置的 `video_thumb_suffix`（首帧截帧参数），未配置、
+  私有后端或非公开直链时为 `null`，前端回退原视频并用首帧展示。上传响应、详情页与分享
+  模板始终给原始地址。
+- `/raw/<sha>` 支持 `?download=1`：强制由 sapic 转发并返回 `Content-Disposition: attachment;
+  filename*=UTF-8''<原始文件名>`，用于详情页的「下载原图」按钮；下载始终取原图（忽略
+  `?thumb=1`），鉴权/防盗链与普通 `/raw` 一致。
+- `/raw` 响应缓存：本地对象公开图 `public, max-age=604800, immutable`、私有图 `private`
+  同值；远端 relay（含私有桶）`private, max-age=3600`，防盗链放行时加 `Vary: Referer`；
+  带 `?token=` 或 403 一律 `no-store`。私有/私有桶图片的转发字节会落到本机磁盘缓存
+  （`libs/rawcache.py`，默认 `data/cache/raw/sha/<sha>/`，总容量 1 GiB、单对象 30 MiB、
+  TTL 7 天；视频、Range 未命中与外链不写入；删图/存储迁移同步清理；配置见 `RAW_CACHE_*`）。
 - 三种模式都先做用户鉴权：`/raw` 用 `can_view` 判定，私有图只认所有者/管理员（或被共享者），
   其他人一律 403；`raw-jump` 的 302 与 `direct` 的直链**只对公开图**生效，私有图始终由
   `/raw` 代理。私有图如需在无会话环境引用，用上面的 `?token=` 附加 PAT。

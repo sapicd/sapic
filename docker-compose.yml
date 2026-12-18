@@ -17,8 +17,9 @@ services:
       sapic_secretkey: "${SAPIC_SECRET_KEY:-}"
       #: 不设 sapic_db_url：默认就是数据卷里的 SQLite（/app/server/data/sapic.db）。
       #: 要换 PostgreSQL 加一行 sapic_db_url: "postgresql://user:pass@host:5432/sapic"。
-      #: 图片直链前缀，建议设成对外地址。
-      sapic_external_base_url: "${SAPIC_BASE_URL:-http://localhost}"
+      #: 图片直链前缀（配置项 EXTERNAL_BASE_URL），留空则按请求 Host 自动补全；
+      #: 用域名或反代访问时设成对外地址，如 SAPIC_BASE_URL=https://img.example.com。
+      sapic_external_base_url: "${SAPIC_BASE_URL:-}"
       #: 容器内 nginx 在前面，不信任 X-Forwarded-* 会拿到 127.0.0.1。
       sapic_proxyfix: "true"
       #: 后台任务由镜像内 supervisor 拉起的独立进程（flask sa scheduler）执行，

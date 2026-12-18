@@ -165,10 +165,11 @@ Image URL (`src`) policy:
 - **Private images** (a private album, or a single image overriding `visibility=private`): always
   return `/raw/<sha>` and let sapic authorise and serve it; remote objects are streamed through so
   the origin address is never exposed.
+- **Private images relayed through `/raw`** are cached as bytes on local disk (default `data/cache/raw`, 1 GiB total, 30 MiB per object, 7-day TTL; videos and Range requests are not cached; deleting an image removes its cache; see `RAW_CACHE_*`).
 - **Backends without a direct URL** (e.g. local storage without `domain`): fall back to `/raw/<sha>`,
   streaming the local object with Range support.
-- **Caching**: public images use `Cache-Control: public, max-age=31536000, immutable`; private images
-  use `private, max-age=31536000, immutable` (browser-only, shared caches must not store them).
+- **Caching**: public images use `Cache-Control: public, max-age=604800, immutable`; private images
+  use `private, max-age=604800, immutable` (browser-only, shared caches must not store them; 7 days max).
 
 Storage keys look like `{user}/{year}/{month}/{day}/{ASCII filename}-{sha fragment}.{ext}`: the suffix
 keeps same-named files from overwriting each other. File names are normalised through

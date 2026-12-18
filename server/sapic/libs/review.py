@@ -156,7 +156,7 @@ def image_payload(image: Image) -> dict:
     #: 没有请求上下文，url_for() 在没有 SERVER_NAME 时会失败。
     thumb_url = ""
     if direct_url and backend is not None:
-        suffix = thumb_suffix(backend)
+        suffix = thumb_suffix(backend, bool(image.is_video))
         if suffix:
             thumb_url = direct_url + suffix
 

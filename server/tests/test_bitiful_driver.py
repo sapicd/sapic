@@ -65,6 +65,7 @@ def test_bitiful_driver_declares_the_upload_contract(app):
     assert keys == [
         "domain",
         "thumb_suffix",
+        "video_thumb_suffix",
         "bucket",
         "access_key",
         "secret_key",

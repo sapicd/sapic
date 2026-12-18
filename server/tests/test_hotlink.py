@@ -80,7 +80,7 @@ def test_hotlink_is_off_until_the_owner_asks(client):
 
     blocked = client.get("/raw/%s" % sha, headers=FOREIGN)
     assert blocked.status_code == 403
-    #: /raw 平时给一年 immutable，拒绝结果绝不能跟着被缓存。
+    #: /raw 平时给 7 天 immutable，拒绝结果绝不能跟着被缓存。
     assert blocked.headers["Cache-Control"] == "no-store"
 
     passed = client.get("/raw/%s" % sha, headers={"Referer": "http://localhost/x"})
